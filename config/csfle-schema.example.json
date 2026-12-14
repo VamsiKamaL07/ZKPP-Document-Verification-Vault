@@ -1,0 +1,47 @@
+{
+  "$comment": "REFERENCE TEMPLATE ONLY: MongoDB CSFLE Schema Map for DocumentMetadata. Requires MongoDB Enterprise/Atlas, mongodb-client-encryption, crypt_shared, and a configured KMS provider (AWS KMS or HashiCorp Vault) before activation in Phase 2+.",
+  "namespace": "zkpp_vault.documentmetadatas",
+  "keyVaultNamespace": "encryption.__keyVault",
+  "kmsProvidersSupported": ["aws", "hashicorp-vault"],
+  "schemaMapTemplate": {
+    "bsonType": "object",
+    "encryptMetadata": {
+      "keyId": [
+        {
+          "$comment": "Replace with UUID BSON Binary subtype 4 of the Data Encryption Key (DEK) provisioned via KMS"
+        }
+      ]
+    },
+    "properties": {
+      "csfleEncryptedFields": {
+        "bsonType": "object",
+        "properties": {
+          "encryptedSubjectName": {
+            "encrypt": {
+              "bsonType": "string",
+              "algorithm": "AEAD_AES_256_CBC_HMAC_SHA_512-Random"
+            }
+          },
+          "encryptedDocumentNumber": {
+            "encrypt": {
+              "bsonType": "string",
+              "algorithm": "AEAD_AES_256_CBC_HMAC_SHA_512-Deterministic"
+            }
+          },
+          "encryptedDateOfBirth": {
+            "encrypt": {
+              "bsonType": "string",
+              "algorithm": "AEAD_AES_256_CBC_HMAC_SHA_512-Random"
+            }
+          },
+          "encryptedAttributes": {
+            "encrypt": {
+              "bsonType": "object",
+              "algorithm": "AEAD_AES_256_CBC_HMAC_SHA_512-Random"
+            }
+          }
+        }
+      }
+    }
+  }
+}

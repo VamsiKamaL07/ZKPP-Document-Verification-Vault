@@ -1,0 +1,53 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Environment variables & secrets
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+*.env
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+# Cryptographic keys, certificates & credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.crt
+*.cer
+*credentials*.json
+*secret*.json
+secrets/
+keys/
+vault-token*
+
+# Zero-Knowledge Proof generated artifacts (large/sensitive ceremony files)
+*.zkey
+*.ptau
+circuits/build/
+circuits/keys/
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Test & coverage
+coverage/
+
+# Logs & OS files
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
