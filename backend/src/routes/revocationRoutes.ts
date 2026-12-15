@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import {
   inspectCredentialStatus,
+  listCredentialsHandler,
   registerCredentialInRegistry,
   revokeCredentialHandler
 } from '../controllers/revocationController';
@@ -27,6 +28,13 @@ const registerCredentialSchema = z.object({
 const revokeSchema = z.object({
   reason: z.string().trim().min(3).max(500)
 });
+
+router.get(
+  '/',
+  authenticate,
+  requireRole('admin', 'verifier'),
+  listCredentialsHandler
+);
 
 router.post(
   '/',

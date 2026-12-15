@@ -135,3 +135,13 @@ export function generateDocumentReferenceId(): string {
   const randomDigits = Math.floor(1000 + Math.random() * 9000);
   return `DOC-${year}-${randomDigits}`;
 }
+
+/**
+ * Computes a local 64-character SHA-256 digest of a File in browser memory
+ * using the Web Crypto API without uploading raw file contents.
+ */
+export async function computeFileSha256Hex(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}

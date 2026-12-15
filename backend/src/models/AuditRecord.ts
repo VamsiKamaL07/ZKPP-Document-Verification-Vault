@@ -3,7 +3,10 @@ import mongoose, { Document, Schema, Types } from 'mongoose';
 export type AuditEventType =
   | 'USER_REGISTERED'
   | 'USER_LOGIN'
+  | 'USER_ROLE_UPDATED'
   | 'DOCUMENT_METADATA_CREATED'
+  | 'DOCUMENT_CSFLE_ENCRYPTED'
+  | 'DOCUMENT_CSFLE_DECRYPTED'
   | 'VERIFICATION_REQUESTED'
   | 'PROOF_SUBMITTED'
   | 'PROOF_VERIFIED'
@@ -95,7 +98,10 @@ const auditRecordSchema = new Schema<IAuditRecord>(
       enum: [
         'USER_REGISTERED',
         'USER_LOGIN',
+        'USER_ROLE_UPDATED',
         'DOCUMENT_METADATA_CREATED',
+        'DOCUMENT_CSFLE_ENCRYPTED',
+        'DOCUMENT_CSFLE_DECRYPTED',
         'VERIFICATION_REQUESTED',
         'PROOF_SUBMITTED',
         'PROOF_VERIFIED',

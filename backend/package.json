@@ -16,6 +16,7 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "helmet": "^8.0.0",
+    "mongodb-client-encryption": "^6.5.0",
     "mongoose": "^8.10.1",
     "snarkjs": "^0.8.0",
     "zkpp-document-verification-vault": "file:..",

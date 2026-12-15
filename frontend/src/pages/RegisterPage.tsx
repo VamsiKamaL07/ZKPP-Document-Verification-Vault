@@ -1,11 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Eye, EyeOff, ShieldCheck, UserPlus } from 'lucide-react';
 import { AlertBanner } from '../components/AlertBanner';
 import { StatusBadge } from '../components/StatusBadge';
 import { useVault } from '../context/VaultContext';
-import { ApiClientError, registerWithBackend } from '../services/apiClient';
-import { UserRole } from '../types/api';
+import {
+  ApiClientError,
+  fetchAuthArchitectureStatus,
+  registerWithBackend
+} from '../services/apiClient';
+import { AuthArchitectureStatusData, UserRole } from '../types/api';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -23,7 +27,7 @@ export const RegisterPage: React.FC = () => {
 
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<Extract<UserRole, 'holder' | 'verifier'>>('holder');
+  const [role, setRole] = useState<UserRole>('holder');
   const [organizationId, setOrganizationId] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -34,6 +38,16 @@ export const RegisterPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [authStatus, setAuthStatus] = useState<AuthArchitectureStatusData | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchAuthArchitectureStatus(controller.signal)
+      .then((data) => setAuthStatus(data))
+      .catch(() => setAuthStatus(null));
+
+    return () => controller.abort();
+  }, []);
 
   const validate = (): boolean => {
     const errors: RegisterErrors = {};
@@ -87,20 +101,20 @@ export const RegisterPage: React.FC = () => {
         organizationId: organizationId.trim() || undefined
       });
       setAuthenticatedSession(result.user, result.accessToken);
-      setSuccessMessage('Account registered successfully. Redirecting to dashboard...');
-      navigate('/dashboard');
+      setSuccessMessage('Account registered successfully. Redirecting...');
+      navigate(result.user.role === 'admin' ? '/admin' : '/dashboard');
     } catch (err) {
       if (err instanceof ApiClientError) {
-        if (err.statusCode === 404 || err.statusCode === 501) {
+        if (err.statusCode === 0) {
           setErrorMessage(
-            `Backend endpoint POST /api/v1/auth/register is not implemented yet (${err.statusCode} ${err.code}). Registration is awaiting backend implementation.`
+            'Unable to reach the backend API server. Verify the backend is running.'
           );
-        } else if (err.statusCode === 0) {
+        } else if (err.statusCode === 503) {
           setErrorMessage(
-            'Unable to reach the backend API server. Verify the backend is running or continue with a temporary Demo Session below.'
+            `${err.code}: ${err.message}. MongoDB must be connected to persist new user accounts.`
           );
         } else {
-          setErrorMessage(err.message);
+          setErrorMessage(`${err.code}: ${err.message}`);
         }
       } else {
         setErrorMessage('Unexpected error while attempting registration.');
@@ -120,6 +134,8 @@ export const RegisterPage: React.FC = () => {
     navigate('/dashboard');
   };
 
+  const jwtActive = authStatus?.status === 'active_jwt_hs256';
+
   return (
     <div className="auth-page">
       <div className="auth-container auth-container-wide">
@@ -128,7 +144,10 @@ export const RegisterPage: React.FC = () => {
             <ArrowLeft size={16} />
             <span>Back to Home</span>
           </Link>
-          <StatusBadge tone="prepared" label="Pending POST /api/v1/auth/register" />
+          <StatusBadge
+            tone={jwtActive ? 'ok' : 'warning'}
+            label={jwtActive ? 'Backend Registration Active' : 'Checking Auth API...'}
+          />
         </div>
 
         <div className="card auth-card">
@@ -139,13 +158,13 @@ export const RegisterPage: React.FC = () => {
             <div>
               <h1 className="auth-title">Create a ZKPP Vault Account</h1>
               <p className="auth-subtitle">
-                Register as a credential holder or verifying organization.
+                Register as a Credential Holder, Verifier Organization, or Administrator.
               </p>
             </div>
           </div>
 
           {errorMessage && (
-            <AlertBanner variant="error" title="Registration Not Active on Backend">
+            <AlertBanner variant="error" title="Registration Error">
               {errorMessage}
             </AlertBanner>
           )}
@@ -212,16 +231,17 @@ export const RegisterPage: React.FC = () => {
                   id="reg-role"
                   className="form-input"
                   value={role}
-                  onChange={(e) => setRole(e.target.value as 'holder' | 'verifier')}
+                  onChange={(e) => setRole(e.target.value as UserRole)}
                 >
                   <option value="holder">Credential Holder (Submit &amp; Prove)</option>
                   <option value="verifier">Verifier Organization (Request &amp; Verify)</option>
+                  <option value="admin">Administrator (RBAC, Logs &amp; Governance)</option>
                 </select>
               </div>
 
               <div className="form-field">
                 <label htmlFor="reg-org" className="form-label">
-                  Organization ID {role === 'holder' ? '(Optional)' : '(Required)'}
+                  Organization ID {role === 'verifier' ? '(Required)' : '(Optional)'}
                 </label>
                 <input
                   id="reg-org"
@@ -319,21 +339,20 @@ export const RegisterPage: React.FC = () => {
           </form>
 
           <div className="auth-divider">
-            <span>Demo Fallback</span>
+            <span>Offline UI Preview</span>
           </div>
 
           <div className="auth-demo-box">
             <p className="auth-demo-note">
-              Because <span className="code-chip">POST /api/v1/auth/register</span> is reserved for
-              upcoming backend implementation, you can explore the frontend with a temporary Demo
-              Session (no password is stored).
+              If MongoDB is unavailable locally, you can inspect the non-protected UI flows in a
+              temporary client-side Demo Session.
             </p>
             <button
               type="button"
               className="btn btn-secondary btn-full"
               onClick={handleDemoSession}
             >
-              Continue with Temporary Demo Session
+              Continue in Offline Demo Preview
             </button>
           </div>
 

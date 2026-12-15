@@ -213,3 +213,28 @@ export async function revokeCredential(input: {
 
   return record.toObject();
 }
+
+export async function listCredentials(options?: {
+  status?: CredentialStatus;
+  limit?: number;
+}) {
+  assertDbConnected();
+
+  const limit = Math.min(Math.max(options?.limit ?? 100, 1), 200);
+  const filter: Record<string, unknown> = {};
+  if (options?.status) {
+    filter.status = options.status;
+  }
+
+  const records = await CredentialRevocationModel.find(filter)
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .lean();
+
+  const now = new Date();
+  return records.map((rec) => ({
+    ...rec,
+    effectiveStatus:
+      rec.status === 'active' && new Date(rec.expiresAt) <= now ? 'expired' : rec.status
+  }));
+}

@@ -1,16 +1,27 @@
 import {
+  AdminManagedUser,
+  AdminOverviewData,
+  AdminVerificationLogEntry,
   ApiEnvelope,
   ApiErrorEnvelope,
+  ApprovalRequestItem,
+  AuditChainVerificationData,
+  AuditRecordItem,
   AuthArchitectureStatusData,
   AuthTokenResponseData,
   AuthUserProfile,
+  CredentialRegistryRecord,
   CredentialStatusReportData,
   CsflePreparationStatusData,
   DocumentSubmissionMetadataPayload,
   HealthResponseData,
   IntegritySummaryData,
+  IntegrityVerificationResult,
   LoginRequestPayload,
+  PersistedDocumentRecord,
+  PersistedVerificationRequest,
   RegisterRequestPayload,
+  UserRole,
   ZkpReadinessStatusData,
   ZkpVerifyRequestPayload,
   ZkpVerifyResponseData
@@ -113,45 +124,28 @@ export function getConfiguredApiBaseUrl(): string {
   return API_BASE_URL;
 }
 
-/**
- * Implemented in Phase 1 backend (`GET /api/v1/health`).
- */
 export function fetchBackendHealth(signal?: AbortSignal): Promise<HealthResponseData> {
   return apiRequest<HealthResponseData>('/health', { signal });
 }
 
-/**
- * Implemented in Phase 1 backend (`GET /api/v1/auth/status`).
- */
 export function fetchAuthArchitectureStatus(
   signal?: AbortSignal
 ): Promise<AuthArchitectureStatusData> {
   return apiRequest<AuthArchitectureStatusData>('/auth/status', { signal });
 }
 
-/**
- * Implemented in Phase 1 backend (`GET /api/v1/documents/csfle-status`).
- */
 export function fetchDocumentCsfleStatus(
   signal?: AbortSignal
 ): Promise<CsflePreparationStatusData> {
   return apiRequest<CsflePreparationStatusData>('/documents/csfle-status', { signal });
 }
 
-/**
- * Implemented in Phase 1 backend (`GET /api/v1/verifications/status`).
- */
 export function fetchVerificationReadinessStatus(
   signal?: AbortSignal
 ): Promise<ZkpReadinessStatusData> {
   return apiRequest<ZkpReadinessStatusData>('/verifications/status', { signal });
 }
 
-/**
- * Calls `GET /api/v1/auth/me`.
- * Note: Phase 1 backend returns 401 without Bearer token and 501 AUTH_PROVIDER_NOT_CONFIGURED
- * until JWT/OIDC verification is implemented.
- */
 export function fetchCurrentAuthenticatedUser(
   token: string,
   signal?: AbortSignal
@@ -159,10 +153,6 @@ export function fetchCurrentAuthenticatedUser(
   return apiRequest<{ user: AuthUserProfile | null }>('/auth/me', { token, signal });
 }
 
-/**
- * Calls `POST /api/v1/auth/login` when backend authentication endpoints are added.
- * Currently unimplemented in Phase 1 backend (returns 404 ROUTE_NOT_FOUND).
- */
 export function loginWithBackend(
   payload: LoginRequestPayload,
   signal?: AbortSignal
@@ -174,10 +164,6 @@ export function loginWithBackend(
   });
 }
 
-/**
- * Calls `POST /api/v1/auth/register` when backend registration endpoints are added.
- * Currently unimplemented in Phase 1 backend (returns 404 ROUTE_NOT_FOUND).
- */
 export function registerWithBackend(
   payload: RegisterRequestPayload,
   signal?: AbortSignal
@@ -189,18 +175,22 @@ export function registerWithBackend(
   });
 }
 
-/**
- * Sends ONLY non-PII metadata matching the Phase 1 Zod contract on `POST /api/v1/documents`.
- * Raw document contents or personal fields are NEVER sent to this endpoint.
- * Note: Phase 1 backend enforces Bearer authentication and returns 401/501 until Phase 3+ CSFLE
- * and JWT verification are completed.
- */
-export function submitDocumentMetadataContract(
-  payload: Pick<DocumentSubmissionMetadataPayload, 'documentType' | 'credentialCategory' | 'issuerName'>,
-  token?: string,
+export function fetchDocumentsMetadata(
+  token: string,
   signal?: AbortSignal
-): Promise<unknown> {
-  return apiRequest<unknown>('/documents', {
+): Promise<{ total: number; documents: PersistedDocumentRecord[] }> {
+  return apiRequest<{ total: number; documents: PersistedDocumentRecord[] }>('/documents', {
+    token,
+    signal
+  });
+}
+
+export function submitDocumentWithBackend(
+  payload: DocumentSubmissionMetadataPayload,
+  token: string,
+  signal?: AbortSignal
+): Promise<{ document: PersistedDocumentRecord }> {
+  return apiRequest<{ document: PersistedDocumentRecord }>('/documents', {
     method: 'POST',
     body: payload,
     token,
@@ -208,10 +198,55 @@ export function submitDocumentMetadataContract(
   });
 }
 
-/**
- * Verifies a browser-generated Groth16 ZKP proof + publicSignals on the backend.
- * Private inputs (DOB, secret credential values, salts) are NEVER sent here.
- */
+export function decryptAuthorizedDocument(
+  documentId: string,
+  token: string,
+  signal?: AbortSignal
+): Promise<{
+  referenceCode: string;
+  decryptedFields: {
+    subjectName?: string;
+    documentNumber?: string;
+    dateOfBirth?: string;
+    attributes?: Record<string, unknown>;
+  };
+}> {
+  return apiRequest(`/documents/${encodeURIComponent(documentId)}/decrypt`, { token, signal });
+}
+
+export function fetchVerificationRequests(
+  token: string,
+  limit = 100,
+  signal?: AbortSignal
+): Promise<{ requests: PersistedVerificationRequest[] }> {
+  return apiRequest<{ requests: PersistedVerificationRequest[] }>(
+    `/verifications/requests?limit=${limit}`,
+    { token, signal }
+  );
+}
+
+export function createVerificationRequest(
+  payload: {
+    holderId: string;
+    claimType: 'age_eligibility' | 'numeric_threshold' | 'age_over_18' | 'age_over_21' | 'accreditation_valid';
+    credentialId?: string;
+    claimParameters?: {
+      minAge?: number;
+      requiredThreshold?: number;
+      maxAllowedValue?: number;
+    };
+  },
+  token?: string,
+  signal?: AbortSignal
+): Promise<{ request: PersistedVerificationRequest }> {
+  return apiRequest<{ request: PersistedVerificationRequest }>('/verifications/requests', {
+    method: 'POST',
+    body: payload,
+    token,
+    signal
+  });
+}
+
 export function verifyZkpProofWithBackend(
   payload: ZkpVerifyRequestPayload,
   token?: string,
@@ -235,6 +270,175 @@ export function checkCredentialStatusWithBackend(
   );
 }
 
+export function fetchCredentialsRegistry(
+  token: string,
+  status?: string,
+  signal?: AbortSignal
+): Promise<{ total: number; credentials: CredentialRegistryRecord[] }> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  return apiRequest<{ total: number; credentials: CredentialRegistryRecord[] }>(
+    `/credentials${qs}`,
+    { token, signal }
+  );
+}
+
+export function registerCredentialInRegistry(
+  payload: {
+    credentialId: string;
+    credentialCommitment?: string;
+    holderRef: string;
+    credentialType: 'age_eligibility' | 'numeric_threshold' | 'accreditation' | 'identity_attribute';
+    expiresAt: string;
+  },
+  token: string,
+  signal?: AbortSignal
+): Promise<{ credential: CredentialRegistryRecord }> {
+  return apiRequest<{ credential: CredentialRegistryRecord }>('/credentials', {
+    method: 'POST',
+    body: payload,
+    token,
+    signal
+  });
+}
+
+export function revokeCredentialInRegistry(
+  identifier: string,
+  reason: string,
+  token: string,
+  signal?: AbortSignal
+): Promise<{ credential: CredentialRegistryRecord }> {
+  return apiRequest<{ credential: CredentialRegistryRecord }>(
+    `/credentials/${encodeURIComponent(identifier)}/revoke`,
+    {
+      method: 'POST',
+      body: { reason },
+      token,
+      signal
+    }
+  );
+}
+
 export function fetchIntegritySummary(signal?: AbortSignal): Promise<IntegritySummaryData> {
   return apiRequest<IntegritySummaryData>('/integrity/summary', { signal });
+}
+
+export function verifyDocumentMerkleIntegrity(
+  payload: { documentId: string; candidateDocumentHash: string },
+  token?: string,
+  signal?: AbortSignal
+): Promise<IntegrityVerificationResult> {
+  return apiRequest<IntegrityVerificationResult>('/integrity/verify', {
+    method: 'POST',
+    body: payload,
+    token,
+    signal
+  });
+}
+
+export function fetchAdminOverview(
+  token: string,
+  signal?: AbortSignal
+): Promise<AdminOverviewData> {
+  return apiRequest<AdminOverviewData>('/admin/overview', { token, signal });
+}
+
+export function fetchAdminVerificationLogs(
+  token: string,
+  params?: { status?: string; search?: string; limit?: number; offset?: number },
+  signal?: AbortSignal
+): Promise<{ logs: AdminVerificationLogEntry[]; total: number; limit: number; offset: number }> {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set('status', params.status);
+  if (params?.search) qs.set('search', params.search);
+  if (params?.limit) qs.set('limit', String(params.limit));
+  if (params?.offset) qs.set('offset', String(params.offset));
+  const query = qs.toString() ? `?${qs.toString()}` : '';
+  return apiRequest(`/admin/verification-logs${query}`, { token, signal });
+}
+
+export function fetchAdminUsers(
+  token: string,
+  params?: { role?: string; search?: string },
+  signal?: AbortSignal
+): Promise<{ total: number; users: AdminManagedUser[] }> {
+  const qs = new URLSearchParams();
+  if (params?.role) qs.set('role', params.role);
+  if (params?.search) qs.set('search', params.search);
+  const query = qs.toString() ? `?${qs.toString()}` : '';
+  return apiRequest(`/admin/users${query}`, { token, signal });
+}
+
+export function updateAdminUser(
+  userId: string,
+  payload: { role?: UserRole; status?: 'active' | 'pending' | 'suspended' },
+  token: string,
+  signal?: AbortSignal
+): Promise<{ user: AdminManagedUser }> {
+  return apiRequest<{ user: AdminManagedUser }>(`/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'PATCH',
+    body: payload,
+    token,
+    signal
+  });
+}
+
+export function fetchAuditRecords(
+  token: string,
+  limit = 50,
+  signal?: AbortSignal
+): Promise<{ records: AuditRecordItem[]; total: number; limit: number; offset: number }> {
+  return apiRequest(`/audit/records?limit=${limit}`, { token, signal });
+}
+
+export function verifyAuditChain(
+  token: string,
+  signal?: AbortSignal
+): Promise<AuditChainVerificationData> {
+  return apiRequest<AuditChainVerificationData>('/audit/verify-chain', { token, signal });
+}
+
+export function fetchApprovalRequests(
+  token: string,
+  status?: string,
+  signal?: AbortSignal
+): Promise<{ requests: ApprovalRequestItem[] }> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  return apiRequest<{ requests: ApprovalRequestItem[] }>(`/approvals${qs}`, { token, signal });
+}
+
+export function createApprovalRequest(
+  payload: {
+    actionType: 'DOCUMENT_UPDATE' | 'CREDENTIAL_REVOKE' | 'KEY_ROTATION' | 'SENSITIVE_RECORD_ACCESS';
+    targetResourceType: 'DocumentMetadata' | 'CredentialRevocation' | 'KMS';
+    targetResourceId: string;
+    proposedChanges?: Record<string, unknown>;
+    requiredApprovals: number;
+    authorizedApprovers: string[];
+  },
+  token: string,
+  signal?: AbortSignal
+): Promise<{ approvalRequest: ApprovalRequestItem }> {
+  return apiRequest<{ approvalRequest: ApprovalRequestItem }>('/approvals', {
+    method: 'POST',
+    body: payload,
+    token,
+    signal
+  });
+}
+
+export function submitApprovalDecision(
+  requestId: string,
+  payload: { decision: 'approved' | 'rejected'; comment?: string },
+  token: string,
+  signal?: AbortSignal
+): Promise<{ approvalRequest: ApprovalRequestItem }> {
+  return apiRequest<{ approvalRequest: ApprovalRequestItem }>(
+    `/approvals/${encodeURIComponent(requestId)}/decisions`,
+    {
+      method: 'POST',
+      body: payload,
+      token,
+      signal
+    }
+  );
 }

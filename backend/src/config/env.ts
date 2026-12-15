@@ -30,22 +30,24 @@ const envSchema = z.object({
   JWT_SECRET: z.string().optional(),
   JWT_EXPIRES_IN_SECONDS: z.coerce.number().int().min(60).max(86400).default(3600),
 
-  // CSFLE & KMS config (Prepared for Phase 4 / production KMS provisioning)
+  // CSFLE & KMS config
   KMS_PROVIDER: z.enum(['unconfigured', 'aws', 'hashicorp-vault']).default('unconfigured'),
   CSFLE_KEY_VAULT_NAMESPACE: z.string().default('encryption.__keyVault'),
+  CSFLE_KEY_ALT_NAME: z.string().default('zkpp-vault-doc-dek'),
   MONGODB_CRYPT_SHARED_LIB_PATH: z.string().optional(),
 
-  // AWS KMS placeholders
+  // AWS KMS configuration
   AWS_REGION: z.string().optional(),
   AWS_ACCESS_KEY_ID: z.string().optional(),
   AWS_SECRET_ACCESS_KEY: z.string().optional(),
   AWS_KMS_KEY_ARN: z.string().optional(),
 
-  // HashiCorp Vault placeholders
+  // HashiCorp Vault configuration (Transit & optional KMIP endpoint)
   VAULT_ADDR: z.string().optional(),
   VAULT_TOKEN: z.string().optional(),
   VAULT_TRANSIT_KEY_NAME: z.string().optional(),
   VAULT_NAMESPACE: z.string().optional(),
+  VAULT_KMIP_ENDPOINT: z.string().optional(),
 
   // ZKP circuits & verification keys path
   ZKP_ARTIFACTS_DIR: z.string().default('../circuits/build'),

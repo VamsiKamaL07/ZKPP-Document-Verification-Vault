@@ -22,12 +22,13 @@ import {
   generateRandomFieldSalt
 } from '../services/zkpClient';
 import { ZkpReadinessStatusData, ZkpVerifyResponseData } from '../types/api';
-import type { SupportedCircuitId } from '../workers/zkpProver.worker';
+import type { ProvingExecutionMode, SupportedCircuitId } from '../workers/zkpProver.worker';
 
 export const VerificationPage: React.FC = () => {
   const { accessToken } = useVault();
 
   const [circuitId, setCircuitId] = useState<SupportedCircuitId>('age_eligibility');
+  const [provingMode, setProvingMode] = useState<ProvingExecutionMode>('auto');
   const [zkpStatus, setZkpStatus] = useState<ZkpReadinessStatusData | null>(null);
 
   // Private inputs — kept strictly in client memory / Web Worker and NEVER sent to backend
@@ -116,9 +117,14 @@ export const VerificationPage: React.FC = () => {
         };
       }
 
-      const bundle = await generateProofInWorker(circuitId, inputs, (_stage, message) => {
-        setProgressMessage(message);
-      });
+      const bundle = await generateProofInWorker(
+        circuitId,
+        inputs,
+        (_stage, message) => {
+          setProgressMessage(message);
+        },
+        provingMode
+      );
       setGeneratedBundle(bundle);
     } catch (err) {
       setProverError(err instanceof Error ? err.message : 'Proof generation failed');
@@ -312,6 +318,21 @@ export const VerificationPage: React.FC = () => {
             )}
 
             <div className="form-field">
+              <label className="form-label" htmlFor="zkp-proving-mode">
+                WebAssembly Worker Mode
+              </label>
+              <select
+                id="zkp-proving-mode"
+                className="form-input"
+                value={provingMode}
+                onChange={(e) => setProvingMode(e.target.value as ProvingExecutionMode)}
+              >
+                <option value="auto">Auto (Persistent Worker + Multi-Worker Pool + Cache)</option>
+                <option value="single-thread">Single-Thread Worker (Baseline Comparison)</option>
+              </select>
+            </div>
+
+            <div className="form-field">
               <label className="form-label" htmlFor="zkp-cred-id">
                 Optional Registry Credential ID (for Revocation Check)
               </label>
@@ -386,10 +407,17 @@ export const VerificationPage: React.FC = () => {
                 </pre>
               </div>
 
-              <div style={{ fontSize: 13, color: '#475569' }}>
+              <div style={{ fontSize: 13, color: '#475569', lineHeight: 1.7 }}>
                 Protocol: <span className="code-chip">{generatedBundle.proof.protocol}</span> •
-                Curve: <span className="code-chip">{generatedBundle.proof.curve}</span> • Generated
-                in <span className="code-chip">{generatedBundle.durationMs} ms</span>
+                Curve: <span className="code-chip">{generatedBundle.proof.curve}</span> • Total:{' '}
+                <span className="code-chip">{generatedBundle.durationMs} ms</span>
+                <div>
+                  Threading: <span className="code-chip">{generatedBundle.metrics.threadingMode}</span>{' '}
+                  • Cores: <span className="code-chip">{generatedBundle.metrics.hardwareConcurrency}</span>{' '}
+                  • Cache: <span className="code-chip">{generatedBundle.metrics.cacheHit ? 'Warm Hit' : 'Cold Fetch'}</span>{' '}
+                  • Proving: <span className="code-chip">{generatedBundle.metrics.provingMs} ms</span>{' '}
+                  • Fetch: <span className="code-chip">{generatedBundle.metrics.artifactFetchMs} ms</span>
+                </div>
               </div>
 
               <div className="form-actions-end">
