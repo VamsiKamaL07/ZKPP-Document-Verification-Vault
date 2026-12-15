@@ -16,6 +16,7 @@ export type DocumentLifecycleStatus =
   | 'pending_encryption'
   | 'stored'
   | 'verified'
+  | 'rejected'
   | 'revoked'
   | 'expired';
 
@@ -37,18 +38,28 @@ export interface ICsfleEncryptedFields {
 
 export interface IEncryptionMetadata {
   csfleEnabled: boolean;
-  kmsProvider: 'aws' | 'hashicorp-vault' | 'unconfigured';
+  kmsProvider: 'aws' | 'hashicorp-vault' | 'local-test' | 'unconfigured';
   keyAltName: string;
   algorithm: CsfleAlgorithm;
   schemaVersion: string;
 }
 
+export interface IDocumentFileMetadata {
+  fileName?: string;
+  fileSizeBytes?: number;
+  fileMimeType?: string;
+}
+
 export interface IDocumentMetadata extends Document {
+  referenceCode: string;
   ownerId: Types.ObjectId;
   documentType: DocumentType;
   credentialCategory: CredentialCategory;
   issuerName: string;
+  description?: string;
+  fileMetadata?: IDocumentFileMetadata;
   status: DocumentLifecycleStatus;
+  rejectionReason?: string;
   sha256Commitment: string;
   merkleLeafHash?: string;
   zkpCommitment?: string;
@@ -76,7 +87,7 @@ const encryptionMetadataSchema = new Schema<IEncryptionMetadata>(
     csfleEnabled: { type: Boolean, default: false, required: true },
     kmsProvider: {
       type: String,
-      enum: ['aws', 'hashicorp-vault', 'unconfigured'],
+      enum: ['aws', 'hashicorp-vault', 'local-test', 'unconfigured'],
       default: 'unconfigured',
       required: true
     },
@@ -103,8 +114,24 @@ const encryptionMetadataSchema = new Schema<IEncryptionMetadata>(
   { _id: false }
 );
 
+const fileMetadataSchema = new Schema<IDocumentFileMetadata>(
+  {
+    fileName: { type: String, trim: true, maxlength: 255 },
+    fileSizeBytes: { type: Number, min: 0 },
+    fileMimeType: { type: String, trim: true, maxlength: 120 }
+  },
+  { _id: false }
+);
+
 const documentMetadataSchema = new Schema<IDocumentMetadata>(
   {
+    referenceCode: {
+      type: String,
+      required: true,
+      unique: true,
+      index: true,
+      default: () => `DOC-${new mongoose.Types.ObjectId().toString().slice(-8).toUpperCase()}`
+    },
     ownerId: {
       type: Schema.Types.ObjectId,
       ref: 'User',
@@ -135,12 +162,25 @@ const documentMetadataSchema = new Schema<IDocumentMetadata>(
       trim: true,
       maxlength: 160
     },
+    description: {
+      type: String,
+      trim: true,
+      maxlength: 500
+    },
+    fileMetadata: {
+      type: fileMetadataSchema
+    },
     status: {
       type: String,
-      enum: ['pending_encryption', 'stored', 'verified', 'revoked', 'expired'],
+      enum: ['pending_encryption', 'stored', 'verified', 'rejected', 'revoked', 'expired'],
       default: 'pending_encryption',
       required: true,
       index: true
+    },
+    rejectionReason: {
+      type: String,
+      trim: true,
+      maxlength: 500
     },
     sha256Commitment: {
       type: String,

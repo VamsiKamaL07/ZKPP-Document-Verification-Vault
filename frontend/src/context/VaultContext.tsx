@@ -1,12 +1,28 @@
-import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState
+} from 'react';
+import {
+  ApiClientError,
+  fetchDocumentsMetadata,
+  fetchVerificationRequests
+} from '../services/apiClient';
+import { DEMO_USER_TEMPLATE, INITIAL_DEMO_SUBMISSIONS } from '../services/demoData';
 import {
   AuthUserProfile,
   DocumentSubmissionRecord,
-  UserRole
+  PersistedDocumentRecord,
+  PersistedVerificationRequest,
+  UserRole,
+  VerificationStatusType
 } from '../types/api';
-import { DEMO_USER_TEMPLATE, INITIAL_DEMO_SUBMISSIONS } from '../services/demoData';
 
 const SESSION_STORAGE_KEY = 'zkpp_vault_session_profile_v1';
+const TOKEN_STORAGE_KEY = 'zkpp_vault_access_token_v1';
 
 interface DemoSessionInput {
   displayName?: string;
@@ -20,6 +36,10 @@ interface VaultContextValue {
   accessToken: string | null;
   isDemoMode: boolean;
   submissions: DocumentSubmissionRecord[];
+  persistedDocuments: PersistedDocumentRecord[];
+  verificationRequests: PersistedVerificationRequest[];
+  workspaceLoading: boolean;
+  workspaceError: string | null;
   dashboardMetrics: {
     total: number;
     pending: number;
@@ -32,6 +52,7 @@ interface VaultContextValue {
   logout: () => void;
   addSubmission: (record: DocumentSubmissionRecord) => void;
   resetDemoSubmissions: () => void;
+  refreshWorkspaceData: () => Promise<void>;
 }
 
 const VaultContext = createContext<VaultContextValue | undefined>(undefined);
@@ -52,24 +73,156 @@ function loadStoredProfile(): AuthUserProfile | null {
   }
 }
 
+function loadStoredToken(): string | null {
+  try {
+    return sessionStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function mapBackendDocStatus(status: PersistedDocumentRecord['status']): VerificationStatusType {
+  if (status === 'verified') return 'Verified';
+  if (status === 'rejected' || status === 'revoked') return 'Rejected';
+  if (status === 'expired') return 'Expired';
+  return 'Pending';
+}
+
+function mapPersistedDocToSubmission(doc: PersistedDocumentRecord): DocumentSubmissionRecord {
+  const status = mapBackendDocStatus(doc.status);
+  const resultLabel = doc.encryptionMetadata.csfleEnabled
+    ? `Stored with MongoDB CSFLE (${doc.encryptionMetadata.kmsProvider})`
+    : doc.merkleLeafHash
+      ? 'Metadata persisted & anchored in Merkle ledger'
+      : 'Non-PII metadata persisted in DocumentMetadata';
+
+  return {
+    referenceId: doc.referenceCode,
+    documentId: doc._id,
+    documentType: doc.documentType,
+    credentialCategory: doc.credentialCategory,
+    issuerName: doc.issuerName,
+    description: doc.description || 'Submitted credential metadata',
+    fileName: doc.fileMetadata?.fileName || `${doc.documentType}.dat`,
+    fileSizeBytes: doc.fileMetadata?.fileSizeBytes ?? 0,
+    fileMimeType: doc.fileMetadata?.fileMimeType || 'application/octet-stream',
+    submittedAt: doc.createdAt,
+    status,
+    verificationResult: resultLabel,
+    rejectionReason: doc.rejectionReason,
+    sha256Commitment: doc.sha256Commitment,
+    merkleLeafHash: doc.merkleLeafHash,
+    csfleEnabled: doc.encryptionMetadata.csfleEnabled,
+    encryptedFieldNames: doc.encryptedFieldNames,
+    source: 'backend_api'
+  };
+}
+
+function mapVerificationStatus(
+  status: PersistedVerificationRequest['status']
+): VerificationStatusType {
+  if (status === 'verified') return 'Verified';
+  if (status === 'rejected') return 'Rejected';
+  if (status === 'expired') return 'Expired';
+  return 'Pending';
+}
+
+function mapVerificationReqToSubmission(req: PersistedVerificationRequest): DocumentSubmissionRecord {
+  const status = mapVerificationStatus(req.status);
+  return {
+    referenceId: req.requestCode,
+    documentType: 'other',
+    credentialCategory:
+      req.claimType === 'age_eligibility' ||
+      req.claimType === 'age_over_18' ||
+      req.claimType === 'age_over_21'
+        ? 'age_eligibility'
+        : 'professional_accreditation',
+    issuerName: req.credentialId || 'ZKP Verification Workflow',
+    description: `Zero-knowledge claim request (${req.claimType})`,
+    fileName: `${req.requestCode}.zkp`,
+    fileSizeBytes: 0,
+    fileMimeType: 'application/json',
+    submittedAt: req.createdAt,
+    status,
+    verificationResult:
+      req.zkpVerification?.verifierNotes ||
+      (status === 'Verified'
+        ? 'Groth16 proof verified'
+        : status === 'Rejected'
+          ? 'Verification rejected'
+          : status === 'Expired'
+            ? 'Verification request expired'
+            : 'Awaiting zero-knowledge proof submission'),
+    rejectionReason: req.rejectionReason,
+    source: 'backend_api'
+  };
+}
+
 export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUserProfile | null>(() => loadStoredProfile());
-  const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [submissions, setSubmissions] = useState<DocumentSubmissionRecord[]>(
+  const [accessToken, setAccessToken] = useState<string | null>(() => loadStoredToken());
+  const [demoSubmissions, setDemoSubmissions] = useState<DocumentSubmissionRecord[]>(
     INITIAL_DEMO_SUBMISSIONS
   );
+  const [persistedDocuments, setPersistedDocuments] = useState<PersistedDocumentRecord[]>([]);
+  const [verificationRequests, setVerificationRequests] = useState<PersistedVerificationRequest[]>(
+    []
+  );
+  const [workspaceLoading, setWorkspaceLoading] = useState<boolean>(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
-  const persistProfile = useCallback((profile: AuthUserProfile | null) => {
+  const persistSession = useCallback((profile: AuthUserProfile | null, token: string | null) => {
     try {
       if (profile) {
         sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(profile));
       } else {
         sessionStorage.removeItem(SESSION_STORAGE_KEY);
       }
+      if (token) {
+        sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+      } else {
+        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      }
     } catch {
       // Ignore storage errors in restricted browsing modes
     }
   }, []);
+
+  const refreshWorkspaceData = useCallback(async () => {
+    if (!accessToken) {
+      setPersistedDocuments([]);
+      setVerificationRequests([]);
+      setWorkspaceError(null);
+      return;
+    }
+
+    setWorkspaceLoading(true);
+    setWorkspaceError(null);
+    try {
+      const [docsRes, verifRes] = await Promise.all([
+        fetchDocumentsMetadata(accessToken),
+        fetchVerificationRequests(accessToken)
+      ]);
+      setPersistedDocuments(docsRes.documents);
+      setVerificationRequests(verifRes.requests);
+    } catch (err) {
+      if (err instanceof ApiClientError && err.statusCode === 401) {
+        setUser(null);
+        setAccessToken(null);
+        persistSession(null, null);
+      }
+      setWorkspaceError(
+        err instanceof Error ? err.message : 'Unable to load workspace records from backend'
+      );
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }, [accessToken, persistSession]);
+
+  useEffect(() => {
+    void refreshWorkspaceData();
+  }, [refreshWorkspaceData]);
 
   const startDemoSession = useCallback(
     (input?: DemoSessionInput) => {
@@ -86,33 +239,49 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
       setUser(demoUser);
       setAccessToken(null);
-      persistProfile(demoUser);
+      persistSession(demoUser, null);
     },
-    [persistProfile]
+    [persistSession]
   );
 
   const setAuthenticatedSession = useCallback(
     (authenticatedUser: AuthUserProfile, token: string) => {
       setUser(authenticatedUser);
       setAccessToken(token);
-      persistProfile(authenticatedUser);
+      persistSession(authenticatedUser, token);
     },
-    [persistProfile]
+    [persistSession]
   );
 
   const logout = useCallback(() => {
     setUser(null);
     setAccessToken(null);
-    persistProfile(null);
-  }, [persistProfile]);
+    setPersistedDocuments([]);
+    setVerificationRequests([]);
+    setWorkspaceError(null);
+    persistSession(null, null);
+  }, [persistSession]);
 
   const addSubmission = useCallback((record: DocumentSubmissionRecord) => {
-    setSubmissions((prev) => [record, ...prev]);
+    setDemoSubmissions((prev) => [record, ...prev]);
   }, []);
 
   const resetDemoSubmissions = useCallback(() => {
-    setSubmissions(INITIAL_DEMO_SUBMISSIONS);
+    setDemoSubmissions(INITIAL_DEMO_SUBMISSIONS);
   }, []);
+
+  const isDemoMode = !user || user.authMode === 'demo_session' || !accessToken;
+
+  const submissions = useMemo<DocumentSubmissionRecord[]>(() => {
+    if (!isDemoMode) {
+      const fromDocs = persistedDocuments.map(mapPersistedDocToSubmission);
+      const fromVerifs = verificationRequests.map(mapVerificationReqToSubmission);
+      return [...fromVerifs, ...fromDocs].sort(
+        (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
+      );
+    }
+    return demoSubmissions;
+  }, [isDemoMode, persistedDocuments, verificationRequests, demoSubmissions]);
 
   const dashboardMetrics = useMemo(() => {
     return submissions.reduce(
@@ -132,25 +301,36 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     () => ({
       user,
       accessToken,
-      isDemoMode: !user || user.authMode === 'demo_session',
+      isDemoMode,
       submissions,
+      persistedDocuments,
+      verificationRequests,
+      workspaceLoading,
+      workspaceError,
       dashboardMetrics,
       startDemoSession,
       setAuthenticatedSession,
       logout,
       addSubmission,
-      resetDemoSubmissions
+      resetDemoSubmissions,
+      refreshWorkspaceData
     }),
     [
       user,
       accessToken,
+      isDemoMode,
       submissions,
+      persistedDocuments,
+      verificationRequests,
+      workspaceLoading,
+      workspaceError,
       dashboardMetrics,
       startDemoSession,
       setAuthenticatedSession,
       logout,
       addSubmission,
-      resetDemoSubmissions
+      resetDemoSubmissions,
+      refreshWorkspaceData
     ]
   );
 

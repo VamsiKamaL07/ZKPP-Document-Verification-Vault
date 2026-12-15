@@ -21,7 +21,11 @@ export async function getVerificationRequests(
 ): Promise<void> {
   try {
     const limit = req.query.limit ? Number(req.query.limit) : undefined;
-    const requests = await listVerificationRequests({ limit });
+    const requests = await listVerificationRequests({
+      limit,
+      actorId: req.user?.userId,
+      actorRole: req.user?.role
+    });
     res.status(200).json({
       success: true,
       data: {

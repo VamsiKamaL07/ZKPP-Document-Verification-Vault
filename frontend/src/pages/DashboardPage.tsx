@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -7,6 +7,7 @@ import {
   Database,
   FileKey2,
   Files,
+  GitBranch,
   RefreshCw,
   ShieldCheck,
   XCircle
@@ -16,8 +17,8 @@ import { StatCard } from '../components/StatCard';
 import { StatusBadge } from '../components/StatusBadge';
 import { VerificationStatusBadge } from '../components/VerificationStatusBadge';
 import { useVault } from '../context/VaultContext';
-import { getConfiguredApiBaseUrl } from '../services/apiClient';
-import { HealthResponseData } from '../types/api';
+import { fetchIntegritySummary, getConfiguredApiBaseUrl } from '../services/apiClient';
+import { HealthResponseData, IntegritySummaryData } from '../types/api';
 import { formatDisplayDate, getCredentialCategoryLabel } from '../utils/documentValidation';
 
 interface DashboardPageProps {
@@ -33,10 +34,36 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   error,
   onRefresh
 }) => {
-  const { user, submissions, dashboardMetrics } = useVault();
+  const {
+    user,
+    isDemoMode,
+    submissions,
+    dashboardMetrics,
+    workspaceLoading,
+    workspaceError,
+    refreshWorkspaceData
+  } = useVault();
+  const [integritySummary, setIntegritySummary] = useState<IntegritySummaryData | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchIntegritySummary(controller.signal)
+      .then((data) => setIntegritySummary(data))
+      .catch(() => setIntegritySummary(null));
+    return () => controller.abort();
+  }, []);
+
   const dbStatus = health?.database.status ?? 'disconnected';
   const kmsProvider = health?.securityReadiness.csfle.kms.provider ?? 'unconfigured';
-  const recentActivity = submissions.slice(0, 5);
+  const recentActivity = submissions.slice(0, 6);
+
+  const handleRefreshAll = () => {
+    onRefresh();
+    void refreshWorkspaceData();
+    fetchIntegritySummary()
+      .then((data) => setIntegritySummary(data))
+      .catch(() => setIntegritySummary(null));
+  };
 
   return (
     <>
@@ -46,7 +73,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             {user ? `Welcome back, ${user.displayName}` : 'Credential Vault Dashboard'}
           </h1>
           <p className="page-description">
-            Overview of submitted credentials, verification outcomes, and live backend readiness.
+            Overview of submitted credentials, ZKP verification outcomes, Merkle integrity, and
+            live backend readiness.
           </p>
         </div>
 
@@ -58,30 +86,37 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={onRefresh}
-            disabled={loading}
+            onClick={handleRefreshAll}
+            disabled={loading || workspaceLoading}
           >
             <RefreshCw size={15} />
-            <span>{loading ? 'Refreshing...' : 'Refresh Health'}</span>
+            <span>{loading || workspaceLoading ? 'Refreshing...' : 'Refresh Data'}</span>
           </button>
         </div>
       </div>
 
-      <AlertBanner variant="info" title="Temporary Demo Metrics Active">
-        Document counts and recent verification records below use isolated client-side demo data
-        (plus any documents you stage in this session) because{' '}
-        <span className="code-chip">GET /api/v1/documents</span> and{' '}
-        <span className="code-chip">GET /api/v1/verifications/requests</span> are awaiting backend
-        implementation.
-      </AlertBanner>
+      {isDemoMode ? (
+        <AlertBanner variant="info" title="Offline Demo Preview Mode">
+          You are viewing isolated client-side demo records.{' '}
+          <Link to="/login" style={{ textDecoration: 'underline', fontWeight: 600 }}>
+            Sign in with a registered account
+          </Link>{' '}
+          to load live persisted records from <span className="code-chip">GET /api/v1/documents</span>{' '}
+          and <span className="code-chip">GET /api/v1/verifications/requests</span>.
+        </AlertBanner>
+      ) : workspaceError ? (
+        <AlertBanner variant="error" title="Unable to Load Backend Workspace Records">
+          {workspaceError}
+        </AlertBanner>
+      ) : null}
 
       <div className="grid-4">
         <StatCard
-          label="Total Submitted"
+          label="Total Records"
           value={dashboardMetrics.total}
           icon={<Files size={18} />}
           accent="blue"
-          caption="Demo + local staged records"
+          caption={isDemoMode ? 'Demo + local staged' : 'Persisted in MongoDB'}
         />
         <StatCard
           label="Pending Requests"
@@ -102,7 +137,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           value={dashboardMetrics.rejected}
           icon={<XCircle size={18} />}
           accent="red"
-          caption="Requires resubmission"
+          caption="Declined or revoked"
         />
       </div>
 
@@ -118,36 +153,43 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </Link>
         </div>
 
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Reference ID</th>
-                <th>Category</th>
-                <th>Issuer</th>
-                <th>Submitted</th>
-                <th>Status</th>
-                <th>Result</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recentActivity.map((item) => (
-                <tr key={item.referenceId}>
-                  <td>
-                    <span className="code-chip">{item.referenceId}</span>
-                  </td>
-                  <td>{getCredentialCategoryLabel(item.credentialCategory)}</td>
-                  <td>{item.issuerName}</td>
-                  <td>{formatDisplayDate(item.submittedAt)}</td>
-                  <td>
-                    <VerificationStatusBadge status={item.status} />
-                  </td>
-                  <td style={{ color: '#475569' }}>{item.verificationResult}</td>
+        {recentActivity.length === 0 ? (
+          <p style={{ margin: 0, fontSize: 14, color: '#475569' }}>
+            No documents or verification requests recorded yet. Submit a document or generate a ZKP
+            verification proof to get started.
+          </p>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Reference ID</th>
+                  <th>Category</th>
+                  <th>Issuer / Credential</th>
+                  <th>Submitted</th>
+                  <th>Status</th>
+                  <th>Result</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {recentActivity.map((item) => (
+                  <tr key={`${item.source}-${item.referenceId}`}>
+                    <td>
+                      <span className="code-chip">{item.referenceId}</span>
+                    </td>
+                    <td>{getCredentialCategoryLabel(item.credentialCategory)}</td>
+                    <td>{item.issuerName}</td>
+                    <td>{formatDisplayDate(item.submittedAt)}</td>
+                    <td>
+                      <VerificationStatusBadge status={item.status} />
+                    </td>
+                    <td style={{ color: '#475569' }}>{item.verificationResult}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {error && (
@@ -162,7 +204,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         <div className="card-header">
           <h2 className="card-title">
             <ShieldCheck size={18} color="#155eef" />
-            <span>Live Backend Architecture Telemetry</span>
+            <span>Live Backend &amp; Cryptographic Telemetry</span>
           </h2>
           <StatusBadge
             tone={health ? 'ok' : 'warning'}
@@ -196,24 +238,51 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <div className="sub-metric-value" style={{ textTransform: 'uppercase' }}>
               {kmsProvider}
             </div>
-            <StatusBadge tone="prepared" label="Schema Prepared" />
+            <StatusBadge
+              tone={health?.securityReadiness.csfle.kms.csfleActive ? 'ok' : 'prepared'}
+              label={
+                health?.securityReadiness.csfle.kms.csfleActive
+                  ? 'CSFLE Active'
+                  : 'KMS Unconfigured'
+              }
+            />
           </div>
 
           <div className="sub-metric-box">
-            <div className="stat-label">ZKP Engine</div>
-            <div className="sub-metric-value">Circom / SnarkJS</div>
-            <StatusBadge tone="prepared" label="Contract Prepared" />
+            <div className="stat-label">Merkle Ledger</div>
+            <div className="sub-metric-value">
+              {integritySummary ? `${integritySummary.totalDocuments} Anchored` : 'SHA-256'}
+            </div>
+            <StatusBadge
+              tone={integritySummary ? 'ok' : 'prepared'}
+              label={
+                integritySummary
+                  ? `Tree v${integritySummary.latestTreeVersion}`
+                  : 'Merkle Service Ready'
+              }
+            />
           </div>
         </div>
 
         <div className="notice-banner">
-          <Database size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-          <div>
-            <strong>System Boundary:</strong> Backend{' '}
-            <span className="code-chip">GET /api/v1/health</span> and{' '}
-            <span className="code-chip">GET /api/v1/documents/csfle-status</span> are live.
-            Encrypted upload persistence and ZKP proof verification remain reserved for Phases 3–4.
-          </div>
+          {integritySummary?.latestMerkleRoot ? (
+            <>
+              <GitBranch size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+              <div>
+                <strong>Latest Merkle Root (v{integritySummary.latestTreeVersion}):</strong>{' '}
+                <span className="code-chip">{integritySummary.latestMerkleRoot}</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <Database size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+              <div>
+                <strong>Live Security Stack:</strong> JWT HS256 Auth, Groth16 Circom/SnarkJS ZKP
+                verification, SHA-256 hash-chain audit logging, Merkle ledger, and MongoDB
+                ClientEncryption CSFLE are integrated.
+              </div>
+            </>
+          )}
         </div>
       </div>
     </>

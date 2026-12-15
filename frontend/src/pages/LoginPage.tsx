@@ -25,7 +25,6 @@ export const LoginPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [backendEndpointMissing, setBackendEndpointMissing] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthArchitectureStatusData | null>(null);
 
   useEffect(() => {
@@ -61,7 +60,6 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     setErrorMessage(null);
     setSuccessMessage(null);
-    setBackendEndpointMissing(false);
 
     if (!validate()) {
       return;
@@ -74,22 +72,20 @@ export const LoginPage: React.FC = () => {
         password
       });
       setAuthenticatedSession(result.user, result.accessToken);
-      setSuccessMessage('Signed in successfully. Redirecting to dashboard...');
-      navigate('/dashboard');
+      setSuccessMessage('Signed in successfully. Redirecting...');
+      navigate(result.user.role === 'admin' ? '/admin' : '/dashboard');
     } catch (err) {
       if (err instanceof ApiClientError) {
-        if (err.statusCode === 404 || err.statusCode === 501) {
-          setBackendEndpointMissing(true);
+        if (err.statusCode === 0) {
           setErrorMessage(
-            `Backend endpoint POST /api/v1/auth/login is not implemented yet (${err.statusCode} ${err.code}). Authentication is not active on the server.`
+            'Unable to reach the backend API server. Verify the backend is running on the configured VITE_API_BASE_URL.'
           );
-        } else if (err.statusCode === 0) {
-          setBackendEndpointMissing(true);
+        } else if (err.statusCode === 503) {
           setErrorMessage(
-            'Unable to reach the backend API server. Verify the backend is running or use the temporary Demo Workspace option below.'
+            `${err.code}: ${err.message}. Connect MongoDB or use the UI Preview mode below if exploring without a database.`
           );
         } else {
-          setErrorMessage(err.message);
+          setErrorMessage(`${err.code}: ${err.message}`);
         }
       } else {
         setErrorMessage('Unexpected error while attempting sign in.');
@@ -107,6 +103,8 @@ export const LoginPage: React.FC = () => {
     navigate('/dashboard');
   };
 
+  const jwtActive = authStatus?.status === 'active_jwt_hs256';
+
   return (
     <div className="auth-page">
       <div className="auth-container">
@@ -116,12 +114,8 @@ export const LoginPage: React.FC = () => {
             <span>Back to Home</span>
           </Link>
           <StatusBadge
-            tone={authStatus ? 'prepared' : 'warning'}
-            label={
-              authStatus
-                ? 'Backend Auth: Scaffolded (Pending JWT)'
-                : 'Auth Integration Layer Ready'
-            }
+            tone={jwtActive ? 'ok' : 'warning'}
+            label={jwtActive ? 'Backend JWT Auth Active' : 'Checking Auth API...'}
           />
         </div>
 
@@ -133,13 +127,13 @@ export const LoginPage: React.FC = () => {
             <div>
               <h1 className="auth-title">Sign in to ZKPP Vault</h1>
               <p className="auth-subtitle">
-                Access your credential vault, document submission module, and verification status.
+                Authenticate via Bearer JWT to access your documents, ZKP proofs, and role workspace.
               </p>
             </div>
           </div>
 
           {errorMessage && (
-            <AlertBanner variant="error" title="Authentication Unavailable or Rejected">
+            <AlertBanner variant="error" title="Sign In Failed">
               {errorMessage}
             </AlertBanner>
           )}
@@ -212,21 +206,20 @@ export const LoginPage: React.FC = () => {
           </form>
 
           <div className="auth-divider">
-            <span>Integration Preview</span>
+            <span>Offline UI Preview</span>
           </div>
 
           <div className="auth-demo-box">
             <p className="auth-demo-note">
-              {backendEndpointMissing
-                ? 'Backend login endpoint is awaiting Phase 3/4 implementation. You can inspect all UI workflows using a clearly marked temporary Demo Session.'
-                : 'Backend endpoints POST /api/v1/auth/login and JWT verification are pending server implementation. For UI testing, enter a temporary Demo Session:'}
+              Need to inspect the client UI without a running MongoDB instance? Enter a temporary
+              local demo session (never accesses protected backend RBAC APIs).
             </p>
             <button
               type="button"
               className="btn btn-secondary btn-full"
               onClick={handleDemoSession}
             >
-              Continue with Temporary Demo Session
+              Continue in Offline Demo Preview
             </button>
           </div>
 

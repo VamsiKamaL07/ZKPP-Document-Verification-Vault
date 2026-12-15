@@ -315,7 +315,11 @@ export async function createVerificationRequestRecord(input: {
   return created.toObject();
 }
 
-export async function listVerificationRequests(options?: { limit?: number }) {
+export async function listVerificationRequests(options?: {
+  limit?: number;
+  actorId?: string;
+  actorRole?: string;
+}) {
   if (mongoose.connection.readyState !== 1) {
     throw new AppError(
       503,
@@ -325,5 +329,14 @@ export async function listVerificationRequests(options?: { limit?: number }) {
   }
 
   const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
-  return VerificationRequestModel.find().sort({ createdAt: -1 }).limit(limit).lean();
+  const filter =
+    options?.actorRole === 'holder' && options.actorId
+      ? { $or: [{ holderId: options.actorId }, { requesterId: options.actorId }] }
+      : {};
+
+  return VerificationRequestModel.find(filter)
+    .select('-zkpVerification.proofPayload')
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .lean();
 }

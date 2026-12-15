@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import {
   ClipboardCheck,
   FileKey2,
+  Lock,
+  RefreshCw,
   RotateCcw,
   Search,
   ShieldAlert
@@ -12,6 +14,7 @@ import { EmptyState } from '../components/EmptyState';
 import { StatusBadge } from '../components/StatusBadge';
 import { VerificationStatusBadge } from '../components/VerificationStatusBadge';
 import { useVault } from '../context/VaultContext';
+import { ApiClientError, decryptAuthorizedDocument } from '../services/apiClient';
 import { DocumentSubmissionRecord, VerificationStatusType } from '../types/api';
 import {
   formatDisplayDate,
@@ -25,10 +28,21 @@ type StatusFilter = 'All' | VerificationStatusType;
 const STATUS_FILTERS: StatusFilter[] = ['All', 'Pending', 'Verified', 'Rejected', 'Expired'];
 
 export const VerificationStatusPage: React.FC = () => {
-  const { submissions, resetDemoSubmissions } = useVault();
+  const {
+    submissions,
+    isDemoMode,
+    accessToken,
+    workspaceLoading,
+    workspaceError,
+    refreshWorkspaceData,
+    resetDemoSubmissions
+  } = useVault();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRecord, setSelectedRecord] = useState<DocumentSubmissionRecord | null>(null);
+  const [decryptLoading, setDecryptLoading] = useState(false);
+  const [decryptError, setDecryptError] = useState<string | null>(null);
+  const [decryptedData, setDecryptedData] = useState<Record<string, unknown> | null>(null);
 
   const countsByStatus = useMemo(() => {
     return submissions.reduce(
@@ -60,14 +74,41 @@ export const VerificationStatusPage: React.FC = () => {
     });
   }, [submissions, statusFilter, searchQuery]);
 
+  const handleSelectRow = (item: DocumentSubmissionRecord) => {
+    setSelectedRecord(item);
+    setDecryptError(null);
+    setDecryptedData(null);
+  };
+
+  const handleAuthorizedDecrypt = async (docId: string) => {
+    if (!accessToken) {
+      return;
+    }
+    setDecryptLoading(true);
+    setDecryptError(null);
+    setDecryptedData(null);
+    try {
+      const res = await decryptAuthorizedDocument(docId, accessToken);
+      setDecryptedData(res.decryptedFields);
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setDecryptError(`${err.code}: ${err.message}`);
+      } else {
+        setDecryptError(err instanceof Error ? err.message : 'Decryption failed');
+      }
+    } finally {
+      setDecryptLoading(false);
+    }
+  };
+
   return (
     <>
       <div className="page-header">
         <div>
           <h1 className="page-title">Verification Status</h1>
           <p className="page-description">
-            Track submitted credentials across Pending, Verified, Rejected, and Expired lifecycle
-            states.
+            Track submitted documents and ZKP verification requests across Pending, Verified,
+            Rejected, and Expired lifecycle states.
           </p>
         </div>
 
@@ -76,26 +117,47 @@ export const VerificationStatusPage: React.FC = () => {
             <FileKey2 size={15} />
             <span>Submit New Document</span>
           </Link>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              resetDemoSubmissions();
-              setSelectedRecord(null);
-            }}
-            title="Restore initial demo records"
-          >
-            <RotateCcw size={15} />
-            <span>Reset Demo Data</span>
-          </button>
+          {isDemoMode ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                resetDemoSubmissions();
+                setSelectedRecord(null);
+              }}
+            >
+              <RotateCcw size={15} />
+              <span>Reset Demo Data</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void refreshWorkspaceData()}
+              disabled={workspaceLoading}
+            >
+              <RefreshCw size={15} />
+              <span>{workspaceLoading ? 'Refreshing...' : 'Refresh Statuses'}</span>
+            </button>
+          )}
         </div>
       </div>
 
-      <AlertBanner variant="info" title="Demo &amp; Local Staged Records">
-        Records shown here combine temporary demo statuses (demonstrating Pending, Verified,
-        Rejected, and Expired outcomes) with any documents you staged in this session. Live server
-        sync awaits <span className="code-chip">GET /api/v1/verifications/requests</span>.
-      </AlertBanner>
+      {isDemoMode ? (
+        <AlertBanner variant="info" title="Offline Demo Preview Records">
+          Showing isolated client-side demo records.{' '}
+          <Link to="/login" style={{ textDecoration: 'underline', fontWeight: 600 }}>
+            Sign in
+          </Link>{' '}
+          to view persisted verification requests from{' '}
+          <span className="code-chip">GET /api/v1/verifications/requests</span> and{' '}
+          <span className="code-chip">GET /api/v1/documents</span>.
+        </AlertBanner>
+      ) : workspaceError ? (
+        <AlertBanner variant="error" title="Backend Status Fetch Failed">
+          {workspaceError}
+        </AlertBanner>
+      ) : null}
 
       <div className="card">
         <div className="filter-toolbar">
@@ -132,7 +194,7 @@ export const VerificationStatusPage: React.FC = () => {
           <EmptyState
             icon={<ClipboardCheck size={24} />}
             title="No matching verification records"
-            description="Adjust your status filter or search query, or submit a new document to stage a verification request."
+            description="Adjust your status filter or search query, or submit a new document to start verification."
             action={
               <button
                 type="button"
@@ -164,9 +226,9 @@ export const VerificationStatusPage: React.FC = () => {
                   const isSelected = selectedRecord?.referenceId === item.referenceId;
                   return (
                     <tr
-                      key={item.referenceId}
+                      key={`${item.source}-${item.referenceId}`}
                       className={`table-row-interactive ${isSelected ? 'table-row-selected' : ''}`}
-                      onClick={() => setSelectedRecord(item)}
+                      onClick={() => handleSelectRow(item)}
                     >
                       <td>
                         <span className="code-chip">{item.referenceId}</span>
@@ -210,8 +272,14 @@ export const VerificationStatusPage: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <VerificationStatusBadge status={selectedRecord.status} />
               <StatusBadge
-                tone="prepared"
-                label={selectedRecord.source === 'local_staged' ? 'Local Staged' : 'Demo Seed'}
+                tone={selectedRecord.source === 'backend_api' ? 'ok' : 'prepared'}
+                label={
+                  selectedRecord.source === 'backend_api'
+                    ? 'MongoDB Persisted'
+                    : selectedRecord.source === 'local_staged'
+                      ? 'Local Staged'
+                      : 'Demo Seed'
+                }
               />
             </div>
           </div>
@@ -236,12 +304,14 @@ export const VerificationStatusPage: React.FC = () => {
             </div>
 
             <div className="sub-metric-box">
-              <div className="stat-label">Staged File Metadata</div>
+              <div className="stat-label">File / Commitment Metadata</div>
               <div className="sub-metric-value" style={{ fontSize: 14 }}>
                 {selectedRecord.fileName}
               </div>
               <div style={{ fontSize: 12, color: '#64748b' }}>
-                {formatFileSize(selectedRecord.fileSizeBytes)}
+                {selectedRecord.fileSizeBytes > 0
+                  ? formatFileSize(selectedRecord.fileSizeBytes)
+                  : 'ZKP Request'}
               </div>
             </div>
           </div>
@@ -249,6 +319,40 @@ export const VerificationStatusPage: React.FC = () => {
           <div style={{ marginTop: 14, fontSize: 14, color: '#334155', lineHeight: 1.6 }}>
             <strong>Description:</strong> {selectedRecord.description}
           </div>
+
+          {selectedRecord.csfleEnabled && selectedRecord.documentId && accessToken && (
+            <div style={{ marginTop: 14 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => void handleAuthorizedDecrypt(selectedRecord.documentId!)}
+                disabled={decryptLoading}
+              >
+                <Lock size={14} />
+                <span>
+                  {decryptLoading
+                    ? 'Decrypting via CSFLE...'
+                    : 'Authorized Client Decrypt (CSFLE)'}
+                </span>
+              </button>
+
+              {decryptError && (
+                <div style={{ marginTop: 10 }}>
+                  <AlertBanner variant="error">{decryptError}</AlertBanner>
+                </div>
+              )}
+
+              {decryptedData && (
+                <div style={{ marginTop: 10 }}>
+                  <AlertBanner variant="success" title="Decrypted in Authorized Owner Context">
+                    <pre style={{ margin: '6px 0 0', fontSize: 12 }}>
+                      {JSON.stringify(decryptedData, null, 2)}
+                    </pre>
+                  </AlertBanner>
+                </div>
+              )}
+            </div>
+          )}
 
           {selectedRecord.status === 'Rejected' && selectedRecord.rejectionReason && (
             <div style={{ marginTop: 14 }}>

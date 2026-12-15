@@ -39,8 +39,10 @@ export interface HealthResponseData {
       kms: {
         provider: 'unconfigured' | 'aws' | 'hashicorp-vault';
         configured: boolean;
+        autoEncryptionConfigured?: boolean;
         csfleActive: boolean;
         keyVaultNamespace: string;
+        keyAltName?: string;
         missingRequirements: string[];
         notes: string;
       };
@@ -94,7 +96,7 @@ export interface CsfleProtectedFieldPolicy {
 }
 
 export interface CsflePreparationStatusData {
-  status: 'prepared_not_active';
+  status: 'prepared_not_active' | 'active';
   kms: HealthResponseData['securityReadiness']['csfle']['kms'];
   protectedFields: CsfleProtectedFieldPolicy[];
   schemaTemplatePath: string;
@@ -119,11 +121,12 @@ export interface ZkpReadinessStatusData {
 
 export interface AuthUserProfile {
   id: string;
+  userId?: string;
   displayName: string;
   email: string;
   role: UserRole;
   organizationId?: string;
-  accountStatus: 'active' | 'pending' | 'demo';
+  accountStatus: 'active' | 'pending' | 'suspended' | 'demo';
   authMode: 'backend_jwt' | 'demo_session';
   createdAt: string;
 }
@@ -137,7 +140,7 @@ export interface RegisterRequestPayload {
   displayName: string;
   email: string;
   password: string;
-  role: Extract<UserRole, 'holder' | 'verifier'>;
+  role: UserRole;
   organizationId?: string;
 }
 
@@ -151,10 +154,55 @@ export interface DocumentSubmissionMetadataPayload {
   credentialCategory: CredentialCategory;
   issuerName: string;
   description?: string;
+  fileMetadata?: {
+    fileName: string;
+    fileSizeBytes: number;
+    fileMimeType: string;
+  };
+  sha256Commitment?: string;
+  zkpCommitment?: string;
+  anchorInMerkleLedger?: boolean;
+  sensitiveFields?: {
+    subjectName?: string;
+    documentNumber?: string;
+    dateOfBirth?: string;
+    attributes?: Record<string, string | number | boolean>;
+  };
+}
+
+export interface PersistedDocumentRecord {
+  _id: string;
+  referenceCode: string;
+  ownerId: string;
+  documentType: DocumentType;
+  credentialCategory: CredentialCategory;
+  issuerName: string;
+  description?: string;
+  fileMetadata?: {
+    fileName?: string;
+    fileSizeBytes?: number;
+    fileMimeType?: string;
+  };
+  status: 'pending_encryption' | 'stored' | 'verified' | 'rejected' | 'revoked' | 'expired';
+  rejectionReason?: string;
+  sha256Commitment: string;
+  merkleLeafHash?: string;
+  zkpCommitment?: string;
+  encryptionMetadata: {
+    csfleEnabled: boolean;
+    kmsProvider: 'aws' | 'hashicorp-vault' | 'local-test' | 'unconfigured';
+    keyAltName: string;
+    algorithm: string;
+    schemaVersion: string;
+  };
+  encryptedFieldNames: string[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface DocumentSubmissionRecord {
   referenceId: string;
+  documentId?: string;
   documentType: DocumentType;
   credentialCategory: CredentialCategory;
   issuerName: string;
@@ -166,7 +214,42 @@ export interface DocumentSubmissionRecord {
   status: VerificationStatusType;
   verificationResult: string;
   rejectionReason?: string;
-  source: 'demo_seed' | 'local_staged';
+  sha256Commitment?: string;
+  merkleLeafHash?: string;
+  csfleEnabled?: boolean;
+  encryptedFieldNames?: string[];
+  source: 'demo_seed' | 'local_staged' | 'backend_api';
+}
+
+export interface PersistedVerificationRequest {
+  _id: string;
+  requestCode: string;
+  requesterId: string;
+  holderId: string;
+  credentialId?: string;
+  claimType: string;
+  claimParameters?: {
+    minAge?: number;
+    requiredThreshold?: number;
+    maxAllowedValue?: number;
+    requiredAccreditationLevel?: string;
+  };
+  status: 'requested' | 'proof_submitted' | 'verified' | 'rejected' | 'expired';
+  rejectionReason?: string;
+  zkpVerification?: {
+    protocol: 'groth16' | 'plonk';
+    circuitId: string;
+    publicSignals: string[];
+    credentialCommitment?: string;
+    cryptographicallyValid?: boolean;
+    claimSatisfied?: boolean;
+    revocationChecked?: boolean;
+    verifiedAt?: string;
+    verifierNotes?: string;
+  };
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface PendingEndpointSpec {
@@ -217,9 +300,141 @@ export interface CredentialStatusReportData {
   revocationReason?: string;
 }
 
+export interface CredentialRegistryRecord {
+  _id: string;
+  credentialId: string;
+  credentialCommitment?: string;
+  issuerId: string;
+  holderRef: string;
+  credentialType: 'age_eligibility' | 'numeric_threshold' | 'accreditation' | 'identity_attribute';
+  status: 'active' | 'revoked' | 'expired';
+  effectiveStatus?: 'active' | 'revoked' | 'expired';
+  issuedAt: string;
+  expiresAt: string;
+  revokedAt?: string;
+  revokedBy?: string;
+  revocationReason?: string;
+}
+
 export interface IntegritySummaryData {
   totalDocuments: number;
   latestTreeVersion: number;
   latestMerkleRoot: string | null;
   updatedAt: string | null;
+}
+
+export interface IntegrityVerificationResult {
+  documentId: string;
+  intact: boolean;
+  tampered: boolean;
+  hashMatchesStored: boolean;
+  merkleProofValid: boolean;
+  merkleRoot: string;
+  treeVersion: number;
+  leafIndex: number;
+}
+
+export interface AdminOverviewData {
+  metrics: {
+    totalUsers: number;
+    totalVerificationRequests: number;
+    successfulVerifications: number;
+    rejectedVerifications: number;
+    pendingRequests: number;
+    expiredRequests: number;
+    revokedCredentials: number;
+    expiredCredentials: number;
+    totalDocuments: number;
+    csfleEncryptedDocuments: number;
+  };
+  recentSecurityActivities: Array<{
+    sequenceNumber: number;
+    eventType: string;
+    actorRole: string;
+    resourceType: string;
+    resourceId: string;
+    entryHash: string;
+    createdAt: string;
+  }>;
+}
+
+export interface AdminVerificationLogEntry {
+  requestCode: string;
+  timestamp: string;
+  status: 'requested' | 'proof_submitted' | 'verified' | 'rejected' | 'expired';
+  claimType: string;
+  rejectionReason: string | null;
+  publicProofResult: {
+    protocol: string;
+    circuitId: string;
+    cryptographicallyValid: boolean;
+    claimSatisfied: boolean;
+    publicSignalsCount: number;
+    verifierNotes: string | null;
+  } | null;
+  credentialStatus: 'active' | 'revoked' | 'expired' | 'not_registered';
+  auditReference: {
+    sequenceNumber: number;
+    entryHash: string;
+    eventType: string;
+  } | null;
+}
+
+export interface AdminManagedUser {
+  id: string;
+  displayName: string;
+  email: string;
+  role: UserRole;
+  organizationId: string | null;
+  status: 'active' | 'pending' | 'suspended';
+  authProvider: 'local' | 'oidc';
+  createdAt: string;
+}
+
+export interface AuditChainVerificationData {
+  valid: boolean;
+  checkedCount: number;
+  latestSequence: number;
+  latestHash: string;
+  brokenAtSequence?: number;
+  reason?: string;
+}
+
+export interface AuditRecordItem {
+  sequenceNumber: number;
+  eventType: string;
+  actorId?: string;
+  actorRole: string;
+  resourceType: string;
+  resourceId: string;
+  metadata: Record<string, unknown>;
+  integrity: {
+    hashAlgorithm: string;
+    previousHash: string;
+    entryHash: string;
+  };
+  createdAt: string;
+}
+
+export interface ApprovalRequestItem {
+  requestId: string;
+  actionType: 'DOCUMENT_UPDATE' | 'CREDENTIAL_REVOKE' | 'KEY_ROTATION' | 'SENSITIVE_RECORD_ACCESS';
+  targetResourceType: 'DocumentMetadata' | 'CredentialRevocation' | 'KMS';
+  targetResourceId: string;
+  proposedChanges: Record<string, unknown>;
+  requestedBy: string;
+  requiredApprovals: number;
+  authorizedApprovers: string[];
+  approvals: Array<{
+    approverId: string;
+    approverEmail: string;
+    approverRole: UserRole;
+    decision: 'approved' | 'rejected';
+    comment?: string;
+    decidedAt: string;
+  }>;
+  status: 'pending' | 'approved' | 'rejected' | 'executed';
+  executedAt?: string;
+  executionSummary?: string;
+  createdAt: string;
 }
