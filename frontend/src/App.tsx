@@ -1,10 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { VaultProvider } from './context/VaultContext';
 import { AdministrationPage } from './pages/AdministrationPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DocumentSubmissionPage } from './pages/DocumentSubmissionPage';
+import { LandingPage } from './pages/LandingPage';
+import { LoginPage } from './pages/LoginPage';
+import { ProfilePage } from './pages/ProfilePage';
+import { RegisterPage } from './pages/RegisterPage';
 import { VerificationPage } from './pages/VerificationPage';
+import { VerificationStatusPage } from './pages/VerificationStatusPage';
 import { fetchBackendHealth } from './services/apiClient';
 import { HealthResponseData } from './types/api';
 
@@ -34,26 +40,70 @@ export const App: React.FC = () => {
   const apiOnline = loading && health === null && error === null ? null : health !== null;
 
   return (
-    <BrowserRouter>
-      <Layout apiOnline={apiOnline}>
+    <VaultProvider>
+      <BrowserRouter>
         <Routes>
+          <Route path="/" element={<LandingPage apiOnline={apiOnline} />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+
           <Route
-            path="/"
+            path="/dashboard"
             element={
-              <DashboardPage
-                health={health}
-                loading={loading}
-                error={error}
-                onRefresh={() => void loadHealth()}
-              />
+              <Layout apiOnline={apiOnline}>
+                <DashboardPage
+                  health={health}
+                  loading={loading}
+                  error={error}
+                  onRefresh={() => void loadHealth()}
+                />
+              </Layout>
             }
           />
-          <Route path="/verification" element={<VerificationPage />} />
-          <Route path="/documents" element={<DocumentSubmissionPage />} />
-          <Route path="/admin" element={<AdministrationPage health={health} />} />
+          <Route
+            path="/documents"
+            element={
+              <Layout apiOnline={apiOnline}>
+                <DocumentSubmissionPage />
+              </Layout>
+            }
+          />
+          <Route
+            path="/verification-status"
+            element={
+              <Layout apiOnline={apiOnline}>
+                <VerificationStatusPage />
+              </Layout>
+            }
+          />
+          <Route
+            path="/verification"
+            element={
+              <Layout apiOnline={apiOnline}>
+                <VerificationPage />
+              </Layout>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <Layout apiOnline={apiOnline}>
+                <AdministrationPage health={health} />
+              </Layout>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <Layout apiOnline={apiOnline}>
+                <ProfilePage />
+              </Layout>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </Layout>
-    </BrowserRouter>
+      </BrowserRouter>
+    </VaultProvider>
   );
 };
 

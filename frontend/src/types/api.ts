@@ -1,3 +1,19 @@
+export type UserRole = 'holder' | 'verifier' | 'admin';
+
+export type DocumentType =
+  | 'national_id'
+  | 'passport'
+  | 'accreditation_certificate'
+  | 'academic_credential'
+  | 'other';
+
+export type CredentialCategory =
+  | 'age_eligibility'
+  | 'professional_accreditation'
+  | 'identity_attribute';
+
+export type VerificationStatusType = 'Pending' | 'Verified' | 'Rejected' | 'Expired';
+
 export interface HealthResponseData {
   status: 'ok' | 'degraded';
   service: string;
@@ -46,4 +62,109 @@ export interface HealthResponseData {
 export interface ApiEnvelope<T> {
   success: boolean;
   data: T;
+}
+
+export interface ApiErrorEnvelope {
+  success: false;
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+    requestId?: string;
+  };
+}
+
+export interface AuthArchitectureStatusData {
+  status: 'scaffolded_not_active';
+  supportedRoles: UserRole[];
+  tokenScheme: string;
+  issuer: string;
+  audience: string;
+  jwtSecretConfigured: boolean;
+  notes: string;
+}
+
+export interface CsfleProtectedFieldPolicy {
+  fieldPath: string;
+  bsonType: 'string' | 'object';
+  algorithm:
+    | 'AEAD_AES_256_CBC_HMAC_SHA_512-Deterministic'
+    | 'AEAD_AES_256_CBC_HMAC_SHA_512-Random';
+  purpose: string;
+}
+
+export interface CsflePreparationStatusData {
+  status: 'prepared_not_active';
+  kms: HealthResponseData['securityReadiness']['csfle']['kms'];
+  protectedFields: CsfleProtectedFieldPolicy[];
+  schemaTemplatePath: string;
+  integrationNotes: string;
+}
+
+export interface ZkpReadinessStatusData {
+  status: 'prepared_not_active';
+  protocol: string;
+  stack: string[];
+  artifactsDir: string;
+  supportedClaims: string[];
+  notes: string;
+}
+
+export interface AuthUserProfile {
+  id: string;
+  displayName: string;
+  email: string;
+  role: UserRole;
+  organizationId?: string;
+  accountStatus: 'active' | 'pending' | 'demo';
+  authMode: 'backend_jwt' | 'demo_session';
+  createdAt: string;
+}
+
+export interface LoginRequestPayload {
+  email: string;
+  password: string;
+}
+
+export interface RegisterRequestPayload {
+  displayName: string;
+  email: string;
+  password: string;
+  role: Extract<UserRole, 'holder' | 'verifier'>;
+  organizationId?: string;
+}
+
+export interface AuthTokenResponseData {
+  user: AuthUserProfile;
+  accessToken: string;
+}
+
+export interface DocumentSubmissionMetadataPayload {
+  documentType: DocumentType;
+  credentialCategory: CredentialCategory;
+  issuerName: string;
+  description?: string;
+}
+
+export interface DocumentSubmissionRecord {
+  referenceId: string;
+  documentType: DocumentType;
+  credentialCategory: CredentialCategory;
+  issuerName: string;
+  description: string;
+  fileName: string;
+  fileSizeBytes: number;
+  fileMimeType: string;
+  submittedAt: string;
+  status: VerificationStatusType;
+  verificationResult: string;
+  rejectionReason?: string;
+  source: 'demo_seed' | 'local_staged';
+}
+
+export interface PendingEndpointSpec {
+  method: 'GET' | 'POST' | 'PATCH';
+  path: string;
+  purpose: string;
+  currentBackendState: string;
 }
