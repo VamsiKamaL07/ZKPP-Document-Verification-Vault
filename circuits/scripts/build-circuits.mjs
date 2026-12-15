@@ -24,6 +24,11 @@ function ensureDir(dirPath) {
 }
 
 async function runCircom(circuitName) {
+  // Clean previous circuit outputs so circom2 WASI does not hang overwriting *_js on Windows
+  fs.rmSync(path.join(buildDir, `${circuitName}_js`), { recursive: true, force: true });
+  fs.rmSync(path.join(buildDir, `${circuitName}.r1cs`), { force: true });
+  fs.rmSync(path.join(buildDir, `${circuitName}.sym`), { force: true });
+
   const prevCwd = process.cwd();
   process.chdir(circuitsRoot);
   try {
