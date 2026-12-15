@@ -24,12 +24,13 @@ const envSchema = z.object({
   MONGODB_URI: z.string().min(1).default('mongodb://localhost:27017/zkpp_vault'),
   REQUIRE_DB_ON_STARTUP: booleanFromEnv,
 
-  // Auth-ready config (Phase 2+)
+  // Auth config
   JWT_ISSUER: z.string().default('zkpp-document-verification-vault'),
   JWT_AUDIENCE: z.string().default('zkpp-vault-clients'),
   JWT_SECRET: z.string().optional(),
+  JWT_EXPIRES_IN_SECONDS: z.coerce.number().int().min(60).max(86400).default(3600),
 
-  // CSFLE & KMS config (Phase 2+)
+  // CSFLE & KMS config (Prepared for Phase 4 / production KMS provisioning)
   KMS_PROVIDER: z.enum(['unconfigured', 'aws', 'hashicorp-vault']).default('unconfigured'),
   CSFLE_KEY_VAULT_NAMESPACE: z.string().default('encryption.__keyVault'),
   MONGODB_CRYPT_SHARED_LIB_PATH: z.string().optional(),
@@ -46,8 +47,11 @@ const envSchema = z.object({
   VAULT_TRANSIT_KEY_NAME: z.string().optional(),
   VAULT_NAMESPACE: z.string().optional(),
 
-  // ZKP circuits path
-  ZKP_ARTIFACTS_DIR: z.string().default('../circuits/build')
+  // ZKP circuits & verification keys path
+  ZKP_ARTIFACTS_DIR: z.string().default('../circuits/build'),
+  ZKP_VERIFICATION_KEYS_DIR: z
+    .string()
+    .default(path.resolve(__dirname, '../../zkp'))
 });
 
 export type EnvConfig = z.infer<typeof envSchema> & {

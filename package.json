@@ -6,11 +6,13 @@
   "scripts": {
     "dev:backend": "npm --prefix backend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
+    "compile:circuits": "npm --prefix circuits run compile",
+    "test:circuits": "npm --prefix circuits test",
     "build:backend": "npm --prefix backend run build",
     "build:frontend": "npm --prefix frontend run build",
     "build": "npm run build:backend && npm run build:frontend",
     "test:backend": "npm --prefix backend test",
-    "test": "npm run test:backend",
+    "test": "npm run test:circuits && npm run test:backend",
     "typecheck": "npm --prefix backend run typecheck && npm --prefix frontend run typecheck"
   }
 }

@@ -1,6 +1,6 @@
 import React from 'react';
 
-export type BadgeTone = 'ok' | 'prepared' | 'warning' | 'error';
+export type BadgeTone = 'ok' | 'prepared' | 'warning' | 'error' | 'neutral';
 
 interface StatusBadgeProps {
   tone: BadgeTone;

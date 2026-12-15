@@ -1,16 +1,17 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
+import { signAccessToken } from '../src/services/authService';
 
-describe('Authentication Scaffold, Validation, and Placeholder Boundaries', () => {
+describe('Authentication, Validation, and Security Boundaries', () => {
   const app = createApp();
 
-  it('GET /api/v1/auth/status reports scaffolded auth architecture', async () => {
+  it('GET /api/v1/auth/status reports active HS256 JWT auth architecture', async () => {
     const response = await request(app).get('/api/v1/auth/status');
 
     expect(response.status).toBe(200);
     expect(response.body.success).toBe(true);
-    expect(response.body.data.status).toBe('scaffolded_not_active');
+    expect(response.body.data.status).toBe('active_jwt_hs256');
     expect(response.body.data.supportedRoles).toEqual(['holder', 'verifier', 'admin']);
   });
 
@@ -21,13 +22,28 @@ describe('Authentication Scaffold, Validation, and Placeholder Boundaries', () =
     expect(response.body.error.code).toBe('UNAUTHORIZED');
   });
 
-  it('GET /api/v1/auth/me returns 501 when a Bearer token is supplied before Phase 2 auth wiring', async () => {
-    const response = await request(app)
+  it('GET /api/v1/auth/me rejects forged Bearer tokens with 401 and accepts valid signed JWTs', async () => {
+    const forgedResponse = await request(app)
       .get('/api/v1/auth/me')
-      .set('Authorization', 'Bearer placeholder-token');
+      .set('Authorization', 'Bearer forged.token.value');
 
-    expect(response.status).toBe(501);
-    expect(response.body.error.code).toBe('AUTH_PROVIDER_NOT_CONFIGURED');
+    expect(forgedResponse.status).toBe(401);
+    expect(forgedResponse.body.error.code).toBe('INVALID_TOKEN');
+
+    const validToken = signAccessToken({
+      userId: '507f1f77bcf86cd799439011',
+      email: 'verifier@example.com',
+      role: 'verifier',
+      organizationId: 'org-acme'
+    });
+
+    const validResponse = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${validToken}`);
+
+    expect(validResponse.status).toBe(200);
+    expect(validResponse.body.data.user.email).toBe('verifier@example.com');
+    expect(validResponse.body.data.user.role).toBe('verifier');
   });
 
   it('POST /api/v1/verifications/requests validates body via Zod middleware', async () => {
@@ -37,17 +53,6 @@ describe('Authentication Scaffold, Validation, and Placeholder Boundaries', () =
 
     expect(invalidResponse.status).toBe(400);
     expect(invalidResponse.body.error.code).toBe('VALIDATION_ERROR');
-
-    const validResponse = await request(app)
-      .post('/api/v1/verifications/requests')
-      .send({
-        holderId: '507f1f77bcf86cd799439011',
-        claimType: 'age_over_18',
-        claimParameters: { minAge: 18 }
-      });
-
-    expect(validResponse.status).toBe(501);
-    expect(validResponse.body.error.code).toBe('ZKP_VERIFICATION_NOT_IMPLEMENTED');
   });
 
   it('GET /api/v1/documents/csfle-status reports CSFLE prepared status without exposing secrets', async () => {

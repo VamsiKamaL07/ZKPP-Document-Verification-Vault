@@ -28,11 +28,12 @@ secrets/
 keys/
 vault-token*
 
-# Zero-Knowledge Proof generated artifacts (large/sensitive ceremony files)
-*.zkey
+# Zero-Knowledge Proof intermediate ceremony files (keep public runtime .zkey/.wasm in frontend/public/zkp)
 *.ptau
 circuits/build/
 circuits/keys/
+*0000.zkey
+*0001.zkey
 
 # Build outputs
 dist/

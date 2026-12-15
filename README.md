@@ -4,22 +4,23 @@ A privacy-focused platform that verifies user credentials, such as age and accre
 
 ---
 
-## Phase 1 Foundation Status
+## Current Implementation Status (Phase 3)
 
-This repository establishes the **Phase 1 full-stack architecture** for a two-person development team. It separates implemented infrastructure from modules that are intentionally prepared for subsequent phases.
+### Implemented & Tested
+- **Zero-Knowledge Proofs (Circom 2.2 + SnarkJS Groth16)**:
+  - Compiled circuits in [`circuits/src/`](circuits/src/): `age_eligibility.circom` and `numeric_threshold.circom`.
+  - Non-blocking browser Web Worker proof generation ([`frontend/src/workers/zkpProver.worker.ts`](frontend/src/workers/zkpProver.worker.ts)) integrated into the React verification UI ([`frontend/src/pages/VerificationPage.tsx`](frontend/src/pages/VerificationPage.tsx)).
+  - Backend Groth16 proof verification ([`backend/src/services/zkpService.ts`](backend/src/services/zkpService.ts)) that validates `proof` + `publicSignals` against verification keys, rejects exposed private inputs, and checks credential revocation status.
+- **Merkle Tree Document Integrity Ledger**: SHA-256 leaf hashing, tree snapshots, inclusion proof verification, and tamper detection ([`backend/src/services/merkleService.ts`](backend/src/services/merkleService.ts)).
+- **Dynamic Credential Revocation Registry**: Credential issuance tracking, dynamic expiration checks, authorized revocation, and live verification rejection ([`backend/src/services/revocationService.ts`](backend/src/services/revocationService.ts)).
+- **Multi-Party Authorization Workflow**: Quorum-gated approval requests (`requiredApprovals >= 2`), backend RBAC + authorized participant validation, rejection handling, and protected record updates only after full approval ([`backend/src/services/approvalService.ts`](backend/src/services/approvalService.ts)).
+- **Authentication & RBAC**: HS256 JWT signing/verification + `scrypt` password hashing (`POST /api/v1/auth/register`, `/login`, `/me`) and `requireRole` middleware.
+- **SHA-256 Tamper-Evident Audit Logging**: Automatic chained audit logging with PII sanitization, holder-access restriction, and chain integrity verification (`GET /api/v1/audit/verify-chain`).
+- **API Reference**: Full endpoint, request, and response documentation in [`docs/api-reference.md`](docs/api-reference.md).
 
-### Implemented in Phase 1
-- **Backend API (`backend/`)**: Node.js, Express.js, TypeScript, Zod request/environment validation, centralized error handling, `helmet` security headers, CORS policy, request ID correlation (`X-Request-Id`), and `/api/v1/health` + `/api/v1/health/ready` endpoints.
-- **Database Schemas (`backend/src/models/`)**: Mongoose schemas for `User`, `DocumentMetadata` (CSFLE-prepared binary fields), `VerificationRequest`, and `AuditRecord`.
-- **Integrity Primitives (`backend/src/services/auditService.ts`)**: Deterministic canonical SHA-256 entry hashing, hash-chain verification, and balanced SHA-256 Merkle root calculation (unit-tested).
-- **Frontend Shell (`frontend/`)**: React + TypeScript (Vite) application with a responsive white-and-blue theme, navigation layout, live backend health dashboard, and dedicated pages/placeholders for User Verification, Document Submission, and Administration.
-
-### Prepared (Not Yet Operational) — Requires Phase 2+ Implementation & Credentials
+### Prepared (Pending Phase 4 KMS / CSFLE Activation)
 - **MongoDB Client-Side Field-Level Encryption (CSFLE)**: `DocumentMetadata` models restrict sensitive fields (`encryptedSubjectName`, `encryptedDocumentNumber`, `encryptedDateOfBirth`, `encryptedAttributes`) to BSON `Buffer` binary payloads, and [`config/csfle-schema.example.json`](config/csfle-schema.example.json) provides the schema map template. **Not yet active**: requires `mongodb-client-encryption`, MongoDB Enterprise/Atlas `crypt_shared` library, and an active KMS provider.
 - **Key Management (AWS KMS / HashiCorp Vault)**: [`backend/src/config/kms.ts`](backend/src/config/kms.ts) validates required KMS environment variables and reports readiness without exposing secrets. **Credentials needed**: AWS IAM/KMS ARN or Vault Transit token/address.
-- **Authentication & RBAC**: [`backend/src/middleware/auth.ts`](backend/src/middleware/auth.ts) provides fail-closed `authenticate` (`401` when missing Bearer header, `501` when token supplied) and `requireRole` middleware. **Not yet active**: JWT/OIDC signature verification and user login/registration flows.
-- **Zero-Knowledge Proofs (Circom & SnarkJS)**: [`circuits/README.md`](circuits/README.md) and [`backend/src/models/VerificationRequest.ts`](backend/src/models/VerificationRequest.ts) define the claim types and proof payload structure. **Not yet active**: `.circom` circuits, trusted setup keys, and SnarkJS verification calls.
-- **Document Submission Workflow**: Intentionally reserved as a clean boundary for the teammate's Phase 2 implementation.
 
 ---
 
