@@ -1,6 +1,7 @@
 import { getDatabaseStatus } from '../config/database';
 import { env } from '../config/env';
 import { getKmsReadinessReport } from '../config/kms';
+import { getZkpReadinessStatus } from './verificationService';
 
 export interface HealthSnapshot {
   status: 'ok' | 'degraded';
@@ -13,7 +14,7 @@ export interface HealthSnapshot {
   securityReadiness: {
     authentication: {
       implemented: boolean;
-      status: 'scaffolded';
+      status: 'active_jwt_hs256';
       jwtSecretConfigured: boolean;
     };
     csfle: {
@@ -23,13 +24,13 @@ export interface HealthSnapshot {
     };
     zkp: {
       implemented: boolean;
-      status: 'prepared';
+      status: string;
       stack: string[];
       artifactsDir: string;
     };
     auditIntegrity: {
       implemented: boolean;
-      status: 'hash-primitives-ready';
+      status: 'hash-chain-active';
       algorithms: string[];
     };
   };
@@ -38,19 +39,20 @@ export interface HealthSnapshot {
 export function getHealthSnapshot(): HealthSnapshot {
   const database = getDatabaseStatus();
   const kms = getKmsReadinessReport();
+  const zkp = getZkpReadinessStatus();
 
   return {
     status: database.status === 'connected' ? 'ok' : 'degraded',
     service: 'zkpp-document-verification-vault-api',
-    version: '0.1.0',
+    version: '0.2.0',
     environment: env.NODE_ENV,
     timestamp: new Date().toISOString(),
     uptimeSeconds: Math.round(process.uptime()),
     database,
     securityReadiness: {
       authentication: {
-        implemented: false,
-        status: 'scaffolded',
+        implemented: true,
+        status: 'active_jwt_hs256',
         jwtSecretConfigured: Boolean(env.JWT_SECRET && env.JWT_SECRET.length >= 32)
       },
       csfle: {
@@ -59,14 +61,14 @@ export function getHealthSnapshot(): HealthSnapshot {
         kms
       },
       zkp: {
-        implemented: false,
-        status: 'prepared',
-        stack: ['Circom', 'SnarkJS'],
-        artifactsDir: env.ZKP_ARTIFACTS_DIR
+        implemented: zkp.status === 'active_groth16',
+        status: zkp.status,
+        stack: zkp.stack,
+        artifactsDir: zkp.artifactsDirectory
       },
       auditIntegrity: {
         implemented: true,
-        status: 'hash-primitives-ready',
+        status: 'hash-chain-active',
         algorithms: ['SHA-256', 'Merkle-Tree']
       }
     }

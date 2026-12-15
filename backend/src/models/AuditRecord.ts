@@ -2,12 +2,34 @@ import mongoose, { Document, Schema, Types } from 'mongoose';
 
 export type AuditEventType =
   | 'USER_REGISTERED'
+  | 'USER_LOGIN'
   | 'DOCUMENT_METADATA_CREATED'
   | 'VERIFICATION_REQUESTED'
   | 'PROOF_SUBMITTED'
   | 'PROOF_VERIFIED'
+  | 'ZKP_VERIFICATION_REQUESTED'
+  | 'ZKP_PROOF_VERIFIED'
+  | 'ZKP_PROOF_REJECTED'
+  | 'MERKLE_DOCUMENT_REGISTERED'
+  | 'MERKLE_INTEGRITY_CHECKED'
+  | 'MERKLE_TAMPER_DETECTED'
+  | 'CREDENTIAL_REGISTERED'
+  | 'CREDENTIAL_REVOKED'
+  | 'CREDENTIAL_STATUS_CHECKED'
+  | 'APPROVAL_REQUEST_CREATED'
+  | 'APPROVAL_DECISION_SUBMITTED'
+  | 'APPROVAL_ACTION_EXECUTED'
   | 'KEY_ROTATION_CONFIGURED'
   | 'SYSTEM_HEALTH_CHECK';
+
+export type AuditResourceType =
+  | 'User'
+  | 'DocumentMetadata'
+  | 'VerificationRequest'
+  | 'MerkleLedger'
+  | 'CredentialRevocation'
+  | 'ApprovalRequest'
+  | 'System';
 
 export interface IAuditIntegrity {
   hashAlgorithm: 'SHA-256';
@@ -20,9 +42,9 @@ export interface IAuditIntegrity {
 export interface IAuditRecord extends Document {
   sequenceNumber: number;
   eventType: AuditEventType;
-  actorId?: Types.ObjectId;
+  actorId?: Types.ObjectId | string;
   actorRole: string;
-  resourceType: 'User' | 'DocumentMetadata' | 'VerificationRequest' | 'System';
+  resourceType: AuditResourceType;
   resourceId: string;
   metadata: Record<string, unknown>;
   integrity: IAuditIntegrity;
@@ -72,10 +94,23 @@ const auditRecordSchema = new Schema<IAuditRecord>(
       type: String,
       enum: [
         'USER_REGISTERED',
+        'USER_LOGIN',
         'DOCUMENT_METADATA_CREATED',
         'VERIFICATION_REQUESTED',
         'PROOF_SUBMITTED',
         'PROOF_VERIFIED',
+        'ZKP_VERIFICATION_REQUESTED',
+        'ZKP_PROOF_VERIFIED',
+        'ZKP_PROOF_REJECTED',
+        'MERKLE_DOCUMENT_REGISTERED',
+        'MERKLE_INTEGRITY_CHECKED',
+        'MERKLE_TAMPER_DETECTED',
+        'CREDENTIAL_REGISTERED',
+        'CREDENTIAL_REVOKED',
+        'CREDENTIAL_STATUS_CHECKED',
+        'APPROVAL_REQUEST_CREATED',
+        'APPROVAL_DECISION_SUBMITTED',
+        'APPROVAL_ACTION_EXECUTED',
         'KEY_ROTATION_CONFIGURED',
         'SYSTEM_HEALTH_CHECK'
       ],
@@ -83,8 +118,7 @@ const auditRecordSchema = new Schema<IAuditRecord>(
       index: true
     },
     actorId: {
-      type: Schema.Types.ObjectId,
-      ref: 'User',
+      type: Schema.Types.Mixed,
       index: true
     },
     actorRole: {
@@ -94,7 +128,15 @@ const auditRecordSchema = new Schema<IAuditRecord>(
     },
     resourceType: {
       type: String,
-      enum: ['User', 'DocumentMetadata', 'VerificationRequest', 'System'],
+      enum: [
+        'User',
+        'DocumentMetadata',
+        'VerificationRequest',
+        'MerkleLedger',
+        'CredentialRevocation',
+        'ApprovalRequest',
+        'System'
+      ],
       required: true,
       index: true
     },

@@ -4,6 +4,9 @@ import authRoutes from './authRoutes';
 import documentRoutes from './documentRoutes';
 import verificationRoutes from './verificationRoutes';
 import auditRoutes from './auditRoutes';
+import integrityRoutes from './integrityRoutes';
+import revocationRoutes from './revocationRoutes';
+import approvalRoutes from './approvalRoutes';
 
 const router = Router();
 
@@ -12,5 +15,8 @@ router.use('/auth', authRoutes);
 router.use('/documents', documentRoutes);
 router.use('/verifications', verificationRoutes);
 router.use('/audit', auditRoutes);
+router.use('/integrity', integrityRoutes);
+router.use('/credentials', revocationRoutes);
+router.use('/approvals', approvalRoutes);
 
 export default router;

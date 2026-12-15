@@ -3,6 +3,8 @@ import mongoose, { Document, Schema, Types } from 'mongoose';
 export type VerificationClaimType =
   | 'age_over_18'
   | 'age_over_21'
+  | 'age_eligibility'
+  | 'numeric_threshold'
   | 'accreditation_valid'
   | 'custom_zkp_claim';
 
@@ -18,20 +20,29 @@ export interface IZkpVerificationPayload {
   circuitId: string;
   proofPayload?: Record<string, unknown>;
   publicSignals: string[];
+  credentialCommitment?: string;
+  cryptographicallyValid?: boolean;
+  claimSatisfied?: boolean;
+  revocationChecked?: boolean;
   verifiedAt?: Date;
   verifierNotes?: string;
 }
 
 export interface IVerificationRequest extends Document {
-  requesterId: Types.ObjectId;
-  holderId: Types.ObjectId;
-  documentId?: Types.ObjectId;
+  requestCode: string;
+  requesterId: Types.ObjectId | string;
+  holderId: Types.ObjectId | string;
+  documentId?: Types.ObjectId | string;
+  credentialId?: string;
   claimType: VerificationClaimType;
   claimParameters: {
     minAge?: number;
+    requiredThreshold?: number;
+    maxAllowedValue?: number;
     requiredAccreditationLevel?: string;
   };
   status: VerificationStatus;
+  rejectionReason?: string;
   zkpVerification?: IZkpVerificationPayload;
   expiresAt: Date;
   createdAt: Date;
@@ -58,6 +69,13 @@ const zkpVerificationSchema = new Schema<IZkpVerificationPayload>(
       type: [String],
       default: []
     },
+    credentialCommitment: {
+      type: String,
+      trim: true
+    },
+    cryptographicallyValid: { type: Boolean },
+    claimSatisfied: { type: Boolean },
+    revocationChecked: { type: Boolean },
     verifiedAt: { type: Date },
     verifierNotes: { type: String, maxlength: 500 }
   },
@@ -66,30 +84,48 @@ const zkpVerificationSchema = new Schema<IZkpVerificationPayload>(
 
 const verificationRequestSchema = new Schema<IVerificationRequest>(
   {
+    requestCode: {
+      type: String,
+      required: true,
+      unique: true,
+      index: true,
+      default: () => `VREQ-${new mongoose.Types.ObjectId().toString().slice(-8).toUpperCase()}`
+    },
     requesterId: {
-      type: Schema.Types.ObjectId,
-      ref: 'User',
+      type: Schema.Types.Mixed,
       required: true,
       index: true
     },
     holderId: {
-      type: Schema.Types.ObjectId,
-      ref: 'User',
+      type: Schema.Types.Mixed,
       required: true,
       index: true
     },
     documentId: {
-      type: Schema.Types.ObjectId,
-      ref: 'DocumentMetadata'
+      type: Schema.Types.Mixed
+    },
+    credentialId: {
+      type: String,
+      trim: true,
+      index: true
     },
     claimType: {
       type: String,
-      enum: ['age_over_18', 'age_over_21', 'accreditation_valid', 'custom_zkp_claim'],
+      enum: [
+        'age_over_18',
+        'age_over_21',
+        'age_eligibility',
+        'numeric_threshold',
+        'accreditation_valid',
+        'custom_zkp_claim'
+      ],
       required: true,
       index: true
     },
     claimParameters: {
       minAge: { type: Number, min: 0, max: 150 },
+      requiredThreshold: { type: Number, min: 0 },
+      maxAllowedValue: { type: Number, min: 0 },
       requiredAccreditationLevel: { type: String, trim: true, maxlength: 100 }
     },
     status: {
@@ -98,6 +134,10 @@ const verificationRequestSchema = new Schema<IVerificationRequest>(
       default: 'requested',
       required: true,
       index: true
+    },
+    rejectionReason: {
+      type: String,
+      maxlength: 500
     },
     zkpVerification: {
       type: zkpVerificationSchema

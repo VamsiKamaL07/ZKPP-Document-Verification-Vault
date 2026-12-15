@@ -75,7 +75,7 @@ export interface ApiErrorEnvelope {
 }
 
 export interface AuthArchitectureStatusData {
-  status: 'scaffolded_not_active';
+  status: 'scaffolded_not_active' | 'active_jwt_hs256';
   supportedRoles: UserRole[];
   tokenScheme: string;
   issuer: string;
@@ -102,11 +102,18 @@ export interface CsflePreparationStatusData {
 }
 
 export interface ZkpReadinessStatusData {
-  status: 'prepared_not_active';
+  status: 'prepared_not_active' | 'active_groth16' | 'keys_missing';
   protocol: string;
   stack: string[];
-  artifactsDir: string;
-  supportedClaims: string[];
+  artifactsDir?: string;
+  artifactsDirectory?: string;
+  supportedClaims?: string[];
+  supportedClaimTypes?: string[];
+  circuits?: Array<{
+    circuitId: string;
+    verificationKeyLoaded: boolean;
+    description: string;
+  }>;
   notes: string;
 }
 
@@ -167,4 +174,52 @@ export interface PendingEndpointSpec {
   path: string;
   purpose: string;
   currentBackendState: string;
+}
+
+export interface ZkpVerifyRequestPayload {
+  circuitId: 'age_eligibility' | 'numeric_threshold';
+  proof: {
+    pi_a: string[];
+    pi_b: string[][];
+    pi_c: string[];
+    protocol: string;
+    curve: string;
+  };
+  publicSignals: string[];
+  requestCode?: string;
+  credentialId?: string;
+  expectedMinAge?: number;
+  expectedRequiredThreshold?: number;
+}
+
+export interface ZkpVerifyResponseData {
+  verified: boolean;
+  cryptographicallyValid: boolean;
+  claimSatisfied: boolean;
+  circuitId: 'age_eligibility' | 'numeric_threshold';
+  credentialCommitment: string;
+  revocationStatus: string;
+  reason: string;
+  requestCode?: string;
+  publicMetadata: Record<string, string | number | boolean>;
+  verifiedAt: string;
+}
+
+export interface CredentialStatusReportData {
+  found: boolean;
+  credentialId: string;
+  credentialCommitment?: string;
+  status: 'active' | 'revoked' | 'expired' | 'not_registered';
+  isValid: boolean;
+  reason: string;
+  expiresAt?: string;
+  revokedAt?: string;
+  revocationReason?: string;
+}
+
+export interface IntegritySummaryData {
+  totalDocuments: number;
+  latestTreeVersion: number;
+  latestMerkleRoot: string | null;
+  updatedAt: string | null;
 }

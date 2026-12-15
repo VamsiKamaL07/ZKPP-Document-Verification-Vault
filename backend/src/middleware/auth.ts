@@ -1,13 +1,10 @@
 import { NextFunction, Request, Response } from 'express';
+import { verifyAccessToken } from '../services/authService';
 import { AppError } from './errorHandler';
 import { UserRole } from '../types/express';
 
 /**
- * Authentication-ready middleware (Phase 1 scaffold).
- * Fail-closed by design:
- *  - Missing/malformed Bearer token -> 401 Unauthorized
- *  - Valid Bearer header present -> 501 Not Implemented until JWT/OIDC
- *    verification is wired in Phase 2 (never fakes authenticated sessions).
+ * Verifies Bearer JWT authorization headers fail-closed and populates `req.user`.
  */
 export function authenticate(req: Request, _res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization;
@@ -29,17 +26,29 @@ export function authenticate(req: Request, _res: Response, next: NextFunction): 
     return;
   }
 
-  next(
-    new AppError(
-      501,
-      'AUTH_PROVIDER_NOT_CONFIGURED',
-      'Authentication middleware is scaffolded, but JWT/OIDC token verification is not yet implemented in Phase 1.'
-    )
-  );
+  try {
+    req.user = verifyAccessToken(token);
+    next();
+  } catch (error) {
+    next(error);
+  }
 }
 
 /**
- * Role-based access control guard prepared for authenticated routes.
+ * Optional authentication: populates `req.user` when a valid Bearer token is present,
+ * or leaves `req.user` undefined for unauthenticated public routes while rejecting malformed tokens.
+ */
+export function optionalAuthenticate(req: Request, _res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization;
+  if (!authHeader) {
+    next();
+    return;
+  }
+  authenticate(req, _res, next);
+}
+
+/**
+ * Role-based access control guard enforced on the backend for sensitive workflows.
  */
 export function requireRole(...allowedRoles: UserRole[]) {
   return (req: Request, _res: Response, next: NextFunction): void => {

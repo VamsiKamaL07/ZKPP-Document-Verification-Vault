@@ -14,8 +14,8 @@ describe('Health and HTTP Security Middleware', () => {
     expect(response.body.success).toBe(true);
     expect(response.body.data.service).toBe('zkpp-document-verification-vault-api');
     expect(response.body.data.securityReadiness.csfle.implemented).toBe(false);
-    expect(response.body.data.securityReadiness.zkp.implemented).toBe(false);
-    expect(response.body.data.securityReadiness.authentication.implemented).toBe(false);
+    expect(response.body.data.securityReadiness.zkp.implemented).toBe(true);
+    expect(response.body.data.securityReadiness.authentication.implemented).toBe(true);
     expect(response.body.data.securityReadiness.auditIntegrity.implemented).toBe(true);
   });
 

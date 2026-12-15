@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import {
   getDocumentVaultStatus,
+  listDocumentsMetadata,
   submitDocumentPlaceholder
 } from '../controllers/documentController';
 import { authenticate, requireRole } from '../middleware/auth';
@@ -26,6 +27,7 @@ const documentSubmissionContractSchema = z.object({
 });
 
 router.get('/csfle-status', getDocumentVaultStatus);
+router.get('/', authenticate, listDocumentsMetadata);
 
 // Reserved for Phase 2 document submission workflow (authenticated holder + Zod validation)
 router.post(

@@ -4,12 +4,16 @@ import {
   AuthArchitectureStatusData,
   AuthTokenResponseData,
   AuthUserProfile,
+  CredentialStatusReportData,
   CsflePreparationStatusData,
   DocumentSubmissionMetadataPayload,
   HealthResponseData,
+  IntegritySummaryData,
   LoginRequestPayload,
   RegisterRequestPayload,
-  ZkpReadinessStatusData
+  ZkpReadinessStatusData,
+  ZkpVerifyRequestPayload,
+  ZkpVerifyResponseData
 } from '../types/api';
 
 const API_BASE_URL =
@@ -202,4 +206,35 @@ export function submitDocumentMetadataContract(
     token,
     signal
   });
+}
+
+/**
+ * Verifies a browser-generated Groth16 ZKP proof + publicSignals on the backend.
+ * Private inputs (DOB, secret credential values, salts) are NEVER sent here.
+ */
+export function verifyZkpProofWithBackend(
+  payload: ZkpVerifyRequestPayload,
+  token?: string,
+  signal?: AbortSignal
+): Promise<ZkpVerifyResponseData> {
+  return apiRequest<ZkpVerifyResponseData>('/verifications/verify', {
+    method: 'POST',
+    body: payload,
+    token: token ?? undefined,
+    signal
+  });
+}
+
+export function checkCredentialStatusWithBackend(
+  identifier: string,
+  signal?: AbortSignal
+): Promise<CredentialStatusReportData> {
+  return apiRequest<CredentialStatusReportData>(
+    `/credentials/${encodeURIComponent(identifier)}/status`,
+    { signal }
+  );
+}
+
+export function fetchIntegritySummary(signal?: AbortSignal): Promise<IntegritySummaryData> {
+  return apiRequest<IntegritySummaryData>('/integrity/summary', { signal });
 }
